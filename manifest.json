@@ -4,7 +4,7 @@
   "id": "obsidian-aura",
   "name": "Obsidian Cosmos · 深空星海",
   "version": "1.0.0",
-  "description": "深空星网天文台探针主题：原生 WebGL 5.2 万星点 3D Cosmic Web 宇宙纤维网（支持滚动 Z 轴星际穿行与视差）、象牙骨白 × 恒星暖金 × 烬火橙红单套高级配色、留白编辑式 Hero 与悬停点火信号环。",
+  "description": "黑金星图主题，展示节点、网络质量与服务状态。",
   "author": "Obsidian Studio",
   "theme": {
     "schema": 2,

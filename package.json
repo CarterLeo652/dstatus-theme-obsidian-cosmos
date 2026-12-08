@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "曜黑流光 · Raycast/Vercel 级纯黑微炫酷探针面板（Spotlight 追踪聚光灯边框 · 边框巡航光束 · 辉光端点进度条）",
+  "description": "黑金星图主题，展示节点、网络质量与服务状态。",
   "scripts": {
     "dev": "vite",
     "types": "node scripts/types.mjs",
