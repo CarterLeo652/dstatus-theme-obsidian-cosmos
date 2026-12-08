@@ -562,10 +562,10 @@ export function NodePage({ sid }: NodePageProps) {
 
   const hasIspData = Boolean(net?.isps?.some((isp) => isp.latencyMs != null));
   const netTargets = net?.targets ?? [];
-  const netSummary =
-    selectedTargetIds.length > 0
-      ? mergeTargetSummaries(matchedHistTargets.map((m) => m.item))
-      : (netHist?.summary ?? null);
+  const showAllTargets = selectedTargetIds.length === 0;
+  const netSummary = showAllTargets
+    ? (netHist?.summary ?? null)
+    : mergeTargetSummaries(matchedHistTargets.map((m) => m.item));
 
   const riskMeta = ipRes.data ? resolveRiskMeta(ipRes.data.risk, fm) : null;
   const showStreamSearch = streamTab === "all" || streamSearch.length > 0;
@@ -1104,16 +1104,15 @@ export function NodePage({ sid }: NodePageProps) {
 
           {netTargets.length > 0 && (
             <div ref={netTargetsRef} className="aura-nq-expand-targets">
-              {selectedTargetIds.length > 0 && (
-                <button
-                  type="button"
-                  data-target-chip="__reset__"
-                  className="aura-nq-target-chip is-reset"
-                  onClick={() => setSelectedTargetIds([])}
-                >
-                  <span>全部目标 ({netTargets.length})</span>
-                </button>
-              )}
+              <button
+                type="button"
+                data-target-chip="__reset__"
+                className={`aura-nq-target-chip ${showAllTargets ? "is-active" : ""}`}
+                aria-pressed={showAllTargets}
+                onClick={() => setSelectedTargetIds([])}
+              >
+                <span>全部目标 ({netTargets.length})</span>
+              </button>
               {netTargets.map((t) => {
                 const active = selectedTargetIds.includes(t.targetId);
                 const dotColor = selectedColorMap.get(t.targetId);
@@ -1134,6 +1133,7 @@ export function NodePage({ sid }: NodePageProps) {
                     type="button"
                     data-target-chip={t.targetId}
                     className={`aura-nq-target-chip ${active ? "is-active" : ""}`}
+                    aria-pressed={active}
                     disabled={!clickable || atLimit}
                     onClick={() => clickable && toggleNetTarget(t.targetId)}
                     title={

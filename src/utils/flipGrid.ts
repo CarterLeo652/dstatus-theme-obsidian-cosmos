@@ -56,15 +56,18 @@ export function useFlipGrid(
     const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
     const selector = `[data-${dataAttr}]`;
     const items = Array.from(container.querySelectorAll<HTMLElement>(selector));
-    const sx = window.scrollX;
-    const sy = window.scrollY;
+    // Loading a chart above the grid can move the entire grid between measurements.
+    // Only movement within the grid should animate its items.
+    const gridRect = container.getBoundingClientRect();
+    const originX = gridRect.left - container.scrollLeft;
+    const originY = gridRect.top - container.scrollTop;
     const nextPos = new Map<string, { left: number; top: number }>();
 
     for (const el of items) {
       const id = el.getAttribute(`data-${dataAttr}`);
       if (!id) continue;
       const r = el.getBoundingClientRect();
-      nextPos.set(id, { left: r.left + sx, top: r.top + sy });
+      nextPos.set(id, { left: r.left - originX, top: r.top - originY });
     }
 
     const prevPos = prevPosRef.current;
@@ -98,7 +101,7 @@ export function useFlipGrid(
             );
           }
         } else {
-          const rectTop = cur.top - sy;
+          const rectTop = cur.top + originY;
           if (rectTop > -120 && rectTop < vh * 1.2) {
             if (el.dataset.reveal === "wait") el.dataset.reveal = "in";
             const delay = Math.min(enterIdx, maxStaggerItems) * staggerMs;
