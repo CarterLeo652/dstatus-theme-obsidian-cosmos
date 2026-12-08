@@ -684,7 +684,9 @@ export const Header = memo(function Header({
                 </a>
               );
             })}
-            <span ref={navSliderRef} className="cw-nav-slider" aria-hidden="true" />
+            <span className="cw-nav-indicator" aria-hidden="true">
+              <span ref={navSliderRef} className="cw-nav-slider" />
+            </span>
           </nav>
         </div>
 

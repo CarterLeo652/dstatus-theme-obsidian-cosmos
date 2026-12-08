@@ -795,6 +795,23 @@ button {
   margin-left: 8px;
 }
 
+/* Capture a stationary layer so only the live underline supplies the motion. */
+.cw-nav-indicator {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  view-transition-name: aura-nav-indicator;
+}
+
+::view-transition-old(aura-nav-indicator) {
+  display: none;
+}
+
+::view-transition-group(aura-nav-indicator),
+::view-transition-new(aura-nav-indicator) {
+  animation: none;
+}
+
 .cw-nav-slider {
   position: absolute;
   left: 0;
