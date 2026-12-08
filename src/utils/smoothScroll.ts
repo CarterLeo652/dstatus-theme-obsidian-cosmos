@@ -1,17 +1,19 @@
 /**
- * Lenis-style damped smooth wheel scrolling for desktop pages.
+ * Zero-twitch damped smooth wheel scrolling for desktop pages.
  *
- * - Converts stepped mouse-wheel notches into 60fps liquid inertia matching CosmicWebGL
+ * - Always uses `behavior: "instant"` on programmatic steps so host `scroll-behavior: smooth` never fights rAF
+ * - Never yields to native wheel scroll while an active tween is still approaching top/bottom bounds
+ * - Tracks exact written scroll offsets instead of fragile wall-clock timers (immune to frame spikes)
  * - Leaves nested scrollable containers, pinch-zoom, touch, scrollbar drag, and keyboard scroll native
- * - Auto-sleeps when settled (0% idle CPU) & respects prefers-reduced-motion
  */
 
 let targetY = 0;
 let currentY = 0;
+let lastWrittenY = 0;
+let prevWrittenY = 0;
 let rafId = 0;
 let lastNow = 0;
 let active = false;
-let programmaticUntil = 0;
 
 function maxScrollY(): number {
   const doc = document.documentElement;
@@ -27,13 +29,23 @@ function hasScrollableAncestor(el: HTMLElement | null, deltaY: number): boolean 
   while (cur && cur !== document.body && cur !== document.documentElement) {
     const style = window.getComputedStyle(cur);
     const oy = style.overflowY;
-    if ((oy === "auto" || oy === "scroll" || oy === "overlay") && cur.scrollHeight > cur.clientHeight + 1) {
+    if (
+      (oy === "auto" || oy === "scroll" || oy === "overlay") &&
+      cur.scrollHeight > cur.clientHeight + 1
+    ) {
       if (deltaY > 0 && cur.scrollTop + cur.clientHeight < cur.scrollHeight - 1) return true;
       if (deltaY < 0 && cur.scrollTop > 1) return true;
     }
     cur = cur.parentElement;
   }
   return false;
+}
+
+function writeScroll(y: number) {
+  const rounded = Math.round(y);
+  prevWrittenY = lastWrittenY;
+  lastWrittenY = rounded;
+  window.scrollTo({ top: rounded, behavior: "instant" as ScrollBehavior });
 }
 
 function cancelTween() {
@@ -58,19 +70,17 @@ function step(now: number) {
   targetY = Math.max(0, Math.min(limit, targetY));
 
   const diff = targetY - currentY;
-  if (Math.abs(diff) <= 0.4) {
+  if (Math.abs(diff) <= 0.45) {
     currentY = targetY;
-    programmaticUntil = performance.now() + 32;
-    window.scrollTo(0, currentY);
+    writeScroll(currentY);
     active = false;
     return;
   }
 
-  // Responsive exponential inertia (snappy start, velvety deceleration)
-  const alpha = 1 - Math.exp(-dt * 10.8);
+  // Crisp, responsive exponential damping (fast flicks track immediately, ends velvet-smooth)
+  const alpha = 1 - Math.exp(-dt * 13.2);
   currentY += diff * alpha;
-  programmaticUntil = performance.now() + 32;
-  window.scrollTo(0, currentY);
+  writeScroll(currentY);
   rafId = requestAnimationFrame(step);
 }
 
@@ -79,6 +89,8 @@ export function syncSmoothScroll(y?: number) {
   const next = y ?? window.scrollY;
   currentY = next;
   targetY = next;
+  lastWrittenY = Math.round(next);
+  prevWrittenY = lastWrittenY;
 }
 
 export function installSmoothScroll(): () => void {
@@ -100,9 +112,9 @@ export function installSmoothScroll(): () => void {
     const limit = maxScrollY();
     if (limit <= 1) return;
 
-    // Allow browser overscroll bounce only when already pinned at bounds
-    const base = active ? targetY : window.scrollY;
-    if ((base <= 0 && delta < 0) || (base >= limit && delta > 0)) {
+    // Only hand off to native overscroll bounce when ALREADY settled physically at the boundary
+    const curPos = active ? currentY : window.scrollY;
+    if (!active && ((curPos <= 0 && delta < 0) || (curPos >= limit - 1 && delta > 0))) {
       return;
     }
 
@@ -111,13 +123,17 @@ export function installSmoothScroll(): () => void {
     if (!active) {
       currentY = window.scrollY;
       targetY = currentY;
+      lastWrittenY = Math.round(currentY);
+      prevWrittenY = lastWrittenY;
       active = true;
       lastNow = performance.now();
     }
 
-    // Clamp single-event impulse slightly so giant wheel spikes stay silky
-    const clampedDelta = Math.max(-420, Math.min(420, delta));
-    targetY = Math.max(0, Math.min(limit, targetY + clampedDelta));
+    // If user reverses direction mid-glide, drop residual opposite momentum immediately
+    if ((targetY - currentY) * delta < 0) {
+      targetY = currentY;
+    }
+    targetY = Math.max(0, Math.min(limit, targetY + delta));
 
     if (!rafId) {
       lastNow = performance.now();
@@ -131,11 +147,15 @@ export function installSmoothScroll(): () => void {
     }
   };
 
+  // Detect external programmatic jumps (anchor links, browser find-in-page, scrollbar drag)
+  // without ever misidentifying our own rAF scroll writes during heavy frames
   const onScroll = () => {
-    if (active && performance.now() > programmaticUntil) {
-      // User grabbed scrollbar or browser jumped natively
-      if (Math.abs(window.scrollY - currentY) > 6) {
-        syncSmoothScroll(window.scrollY);
+    if (!active) return;
+    const actual = Math.round(window.scrollY);
+    if (Math.abs(actual - lastWrittenY) > 3 && Math.abs(actual - prevWrittenY) > 3) {
+      // Only cancel if the jump is large enough to clearly be external (not subpixel/DPR clamp)
+      if (Math.abs(actual - currentY) > 24) {
+        syncSmoothScroll(actual);
       }
     }
   };

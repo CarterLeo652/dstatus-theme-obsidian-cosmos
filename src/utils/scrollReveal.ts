@@ -54,14 +54,14 @@ export function useScrollReveal(
           if (!entry.isIntersecting) continue;
           const el = entry.target as HTMLElement;
           if (el.dataset.reveal !== "in") {
-            el.style.setProperty("--reveal-delay", `${Math.min(batchIdx, 5) * 52}ms`);
+            el.style.setProperty("--reveal-delay", `${Math.min(batchIdx, 3) * 38}ms`);
             el.dataset.reveal = "in";
             batchIdx++;
           }
           io.unobserve(el);
         }
       },
-      { rootMargin: "0px 0px -28px 0px", threshold: 0.04 },
+      { rootMargin: "0px 0px 60px 0px", threshold: 0.01 },
     );
 
     for (const el of pending) {
