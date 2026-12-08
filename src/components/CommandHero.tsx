@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { NodeView, OverviewValue, ThemeConfig } from "../dstatus-theme";
-import { getDs } from "../sdk";
+import type { NodeView, ThemeConfig } from "../dstatus-theme";
+import { getDs, useResource } from "../sdk";
 import { computeClusterHealth, getNodeRegion } from "../utils/metrics";
 import { buildScrollingSpline } from "../utils/spline";
 import { RegionFlag } from "./RegionFlag";
@@ -9,7 +9,6 @@ import { SmoothValue } from "./SmoothTelemetry";
 import { StarMapGlobe } from "./StarMapGlobe";
 
 interface CommandHeroProps {
-  overview: OverviewValue | null;
   nodes: NodeView[];
   siteName: string;
   showRegions: boolean;
@@ -59,7 +58,6 @@ interface WaveAnimState {
 }
 
 export const CommandHero = memo(function CommandHero({
-  overview,
   nodes,
   siteName,
   showRegions,
@@ -70,8 +68,11 @@ export const CommandHero = memo(function CommandHero({
 }: CommandHeroProps) {
   const ds = getDs();
   const fm = ds.format;
+  const overviewRes = useResource(ds.overview);
+  const overview = overviewRes.data;
   const uid = useId().replace(/:/g, "");
   const [hoveredRegion, setHoveredRegion] = useState("");
+  const wakeWaveRef = useRef<(() => void) | null>(null);
 
   const waveRef = useRef<WaveAnimState>({
     buffer: [],
@@ -219,9 +220,12 @@ export const CommandHero = memo(function CommandHero({
       st.dispOut = outSpeed;
       st.dirty = false;
       paintWave();
+    } else {
+      wakeWaveRef.current?.();
     }
   }, [overview, inSpeed, outSpeed, paintWave]);
 
+  // Demand-driven rAF loop: sleeps automatically with 0 CPU once spline & speed digits settle
   useEffect(() => {
     if (!hasOverview) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
@@ -233,7 +237,7 @@ export const CommandHero = memo(function CommandHero({
     let lastFrame = performance.now();
 
     const step = (now: number) => {
-      rafId = requestAnimationFrame(step);
+      rafId = 0;
       if (document.hidden) {
         lastFrame = now;
         return;
@@ -297,11 +301,40 @@ export const CommandHero = memo(function CommandHero({
 
       st.dirty = false;
       paintWave();
+
+      const stillMoving =
+        st.scrollOffset > 0.0005 ||
+        Math.abs(targetPeak - st.displayPeak) > Math.max(2, st.displayPeak * 0.0015) ||
+        Math.abs(st.targetIn - st.dispIn) > 0.5 ||
+        Math.abs(st.targetOut - st.dispOut) > 0.5;
+
+      if (stillMoving) {
+        rafId = requestAnimationFrame(step);
+      }
     };
 
+    const wake = () => {
+      if (rafId || document.hidden) return;
+      lastFrame = performance.now();
+      rafId = requestAnimationFrame(step);
+    };
+
+    const onVisibility = () => {
+      if (!document.hidden && waveRef.current.buffer.length >= 2) {
+        wake();
+      }
+    };
+
+    wakeWaveRef.current = wake;
+    document.addEventListener("visibilitychange", onVisibility);
     paintWave();
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
+    wake();
+
+    return () => {
+      wakeWaveRef.current = null;
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, [hasOverview, paintWave]);
 
   const regions = useMemo(() => {

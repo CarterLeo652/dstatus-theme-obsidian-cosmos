@@ -1,14 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { CosmicWebGL, type NavDirection } from "./components/CosmicWebGL";
 import { Footer } from "./components/Footer";
 import { Header } from "./components/Header";
 import { HomePage } from "./pages/HomePage";
-import { NetworkQualityPage } from "./pages/NetworkQualityPage";
-import { NodePage } from "./pages/NodePage";
-import { ServiceStatusPage } from "./pages/ServiceStatusPage";
 import type { RouteValue } from "./dstatus-theme";
 import { getDs, useResource, useStore } from "./sdk";
 import { installSmoothScroll, syncSmoothScroll } from "./utils/smoothScroll";
+
+const NodePage = lazy(() =>
+  import("./pages/NodePage").then((m) => ({ default: m.NodePage })),
+);
+const NetworkQualityPage = lazy(() =>
+  import("./pages/NetworkQualityPage").then((m) => ({ default: m.NetworkQualityPage })),
+);
+const ServiceStatusPage = lazy(() =>
+  import("./pages/ServiceStatusPage").then((m) => ({ default: m.ServiceStatusPage })),
+);
+
+function RouteSkeleton() {
+  return (
+    <main className="aura-main" aria-busy="true">
+      <div className="aura-panel" style={{ minHeight: 220, opacity: 0.45 }} />
+    </main>
+  );
+}
 
 function routeDepth(r: RouteValue): number {
   if (r.page === "node") return 1;
@@ -23,11 +38,6 @@ export function App() {
   const route = useStore(ds.router.route);
   const appearance = useStore(ds.appearance);
   const conn = useStore(ds.connection);
-  const overviewRes = useResource(ds.overview);
-  const nodesRes = useResource(ds.nodes);
-  const assetRes = useResource(ds.assetPreview);
-  const prefView = useStore(ds.preferences.homeView);
-  const prefNet = useStore(ds.preferences.homeNetwork);
 
   const [hideCash, setHideCash] = useState<boolean>(() =>
     ds.storage.get<boolean>("hideCash", false),
@@ -92,19 +102,6 @@ export function App() {
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, []);
 
-  const viewMode: "cards" | "list" = prefView === "list" ? "list" : "cards";
-
-  const setView = useCallback(
-    (next: "cards" | "list") => {
-      ds.preferences.homeView.set(next === "list" ? "list" : "card");
-    },
-    [ds],
-  );
-
-  const toggleNetMode = useCallback(() => {
-    ds.preferences.homeNetwork.set(prefNet === "isp" ? "aggregate" : "isp");
-  }, [ds, prefNet]);
-
   const toggleCash = useCallback(() => {
     setHideCash((prev) => {
       const next = !prev;
@@ -130,9 +127,6 @@ export function App() {
       <Header
         config={config}
         route={route}
-        overview={overviewRes.data}
-        nodes={nodesRes.data?.list ?? []}
-        assetPreview={assetRes.data}
         hideCash={hideCash}
         onToggleCash={toggleCash}
         onOpenNode={openNode}
@@ -163,23 +157,15 @@ export function App() {
             : ""
         }`}
       >
-        {route.page === "home" && (
-          <HomePage
-            overview={overviewRes.data}
-            config={config}
-            viewMode={viewMode}
-            onSetView={setView}
-            netMode={prefNet}
-            onToggleNetMode={toggleNetMode}
-            onOpenNode={openNode}
-          />
-        )}
+        {route.page === "home" && <HomePage config={config} onOpenNode={openNode} />}
 
-        {route.page === "node" && route.params.sid && <NodePage sid={route.params.sid} />}
+        <Suspense fallback={<RouteSkeleton />}>
+          {route.page === "node" && route.params.sid && <NodePage sid={route.params.sid} />}
 
-        {route.page === "network-quality" && <NetworkQualityPage />}
+          {route.page === "network-quality" && <NetworkQualityPage />}
 
-        {route.page === "service-status" && <ServiceStatusPage serviceKey={route.params.key} />}
+          {route.page === "service-status" && <ServiceStatusPage serviceKey={route.params.key} />}
+        </Suspense>
 
         {route.page === "other" && (
           <main className="aura-main">

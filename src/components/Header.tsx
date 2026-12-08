@@ -1,22 +1,13 @@
 import { Eye, EyeOff, LogIn, Settings } from "lucide-react";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type {
-  AssetPreviewValue,
-  NodeView,
-  OverviewValue,
-  RouteValue,
-  ThemeConfig,
-} from "../dstatus-theme";
-import { getDs, useStore } from "../sdk";
+import type { RouteValue, ThemeConfig } from "../dstatus-theme";
+import { getDs, useResource, useStore } from "../sdk";
 import { computeClusterHealth } from "../utils/metrics";
 import { SmoothValue } from "./SmoothTelemetry";
 
 interface HeaderProps {
   config: ThemeConfig;
   route: RouteValue;
-  overview: OverviewValue | null;
-  nodes: NodeView[];
-  assetPreview: AssetPreviewValue | null;
   hideCash: boolean;
   onToggleCash: () => void;
   onOpenNode: (sid: string) => void;
@@ -29,33 +20,81 @@ function connectionMeta(state: string): { label: string; tone: "" | "is-warn" | 
   return { label: "实时推送", tone: "" };
 }
 
-export const Header = memo(function Header({
+const HeaderWatchNodes = memo(function HeaderWatchNodes({
+  offlineCount,
+  onSelectNode,
+}: {
+  offlineCount: number;
+  onSelectNode: (sid: string) => void;
+}) {
+  const ds = getDs();
+  const nodesRes = useResource(ds.nodes);
+  const nodes = nodesRes.data?.list ?? [];
+
+  const watchNodes = useMemo(() => {
+    if (!nodes.length) return [];
+    const offline = nodes.filter((n) => !n.online);
+    if (offline.length > 0) return offline.slice(0, 4);
+    return [...nodes]
+      .sort((a, b) => (b.cpu.usage ?? 0) - (a.cpu.usage ?? 0))
+      .slice(0, 3);
+  }, [nodes]);
+
+  if (watchNodes.length === 0) return null;
+
+  return (
+    <div className="aura-popover-list">
+      <div className="aura-popover-sub">
+        {offlineCount > 0 ? "离线节点" : "当前最高 CPU 负载"}
+      </div>
+      {watchNodes.map((n) => (
+        <button
+          key={n.sid}
+          type="button"
+          className="aura-popover-item"
+          onClick={() => onSelectNode(n.sid)}
+        >
+          <span className="aura-popover-item-name">{n.name}</span>
+          {!n.online ? (
+            <span className="aura-popover-item-val tone-bad">OFFLINE</span>
+          ) : (
+            <SmoothValue
+              value={n.cpu.usage}
+              format={(v) => `${Math.max(0, v).toFixed(1)}%`}
+              epsilon={0.03}
+              className="aura-popover-item-val tone-gold"
+            />
+          )}
+        </button>
+      ))}
+    </div>
+  );
+});
+
+const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
   config,
-  route,
-  overview,
-  nodes,
-  assetPreview,
   hideCash,
   onToggleCash,
   onOpenNode,
-}: HeaderProps) {
+}: {
+  config: ThemeConfig;
+  hideCash: boolean;
+  onToggleCash: () => void;
+  onOpenNode: (sid: string) => void;
+}) {
   const ds = getDs();
-  const brandUid = useId().replace(/:/g, "");
-  const siteLogoUrl = config.site.logoUrl || config.site.iconUrl || null;
   const conn = useStore(ds.connection);
+  const overviewRes = useResource(ds.overview);
+  const assetRes = useResource(ds.assetPreview);
+  const overview = overviewRes.data;
+  const assetPreview = assetRes.data;
+
   const [healthOpen, setHealthOpen] = useState(false);
   const [healthMounted, setHealthMounted] = useState(false);
   const [assetOpen, setAssetOpen] = useState(false);
   const [assetMounted, setAssetMounted] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const assetPopoverRef = useRef<HTMLDivElement | null>(null);
-  const progressRef = useRef<HTMLSpanElement | null>(null);
-  const navRef = useRef<HTMLElement | null>(null);
-  const navSliderRef = useRef<HTMLSpanElement | null>(null);
-  const prevSliderRef = useRef<{ left: number; width: number } | null>(null);
-  const navAnimRef = useRef<Animation | null>(null);
-  const navRouteKey = `${route.page}:${route.layout === "standalone" ? "1" : "0"}`;
-  const prevNavRouteRef = useRef<string>(navRouteKey);
 
   useEffect(() => {
     if (healthOpen) {
@@ -74,30 +113,6 @@ export const Header = memo(function Header({
     const timer = window.setTimeout(() => setAssetMounted(false), 170);
     return () => window.clearTimeout(timer);
   }, [assetOpen]);
-
-  // Subtle 1px golden scroll progress rail at header bottom (pure GPU scaleX)
-  useEffect(() => {
-    let raf = 0;
-    const sync = () => {
-      raf = 0;
-      if (!progressRef.current) return;
-      const doc = document.documentElement;
-      const max = Math.max(0, doc.scrollHeight - window.innerHeight);
-      const ratio = max > 20 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-      progressRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
-    };
-    const onScroll = () => {
-      if (!raf) raf = window.requestAnimationFrame(sync);
-    };
-    sync();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll, { passive: true });
-    return () => {
-      if (raf) window.cancelAnimationFrame(raf);
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-    };
-  }, [route.page, route.params.sid, route.params.key]);
 
   useEffect(() => {
     if (!healthOpen && !assetOpen) return;
@@ -126,6 +141,305 @@ export const Header = memo(function Header({
 
   const health = computeClusterHealth(overview);
   const connInfo = connectionMeta(conn.state);
+  const valueDisplayMode = config.home.assetPreview.valueDisplayMode;
+  const primaryAssetVal =
+    valueDisplayMode === "created" ? assetPreview?.created : assetPreview?.remaining;
+  const showAsset =
+    config.home.assetPreview.visible &&
+    assetPreview &&
+    assetPreview.readState === "ok" &&
+    primaryAssetVal != null;
+
+  if (!overview && !(showAsset && assetPreview)) return null;
+
+  const digits = Math.max(0, Math.min(5, config.home.assetPreview.digits));
+  const assetCurrency: string = assetPreview?.currency || "CNY";
+  const fmtMoney = (v: number | null | undefined) =>
+    v == null ? "—" : ds.format.money(v, assetCurrency, digits).text;
+  const maskedMoney = assetCurrency === "USD" ? "$ •••••" : assetCurrency === "EUR" ? "€ •••••" : "¥ •••••";
+
+  const dotCls =
+    connInfo.tone === "is-bad"
+      ? "is-bad"
+      : connInfo.tone === "is-warn"
+        ? "is-warn"
+        : health.tone === "bad"
+          ? "is-bad"
+          : health.tone === "warn"
+            ? "is-warn"
+            : "";
+
+  const expiringSoon = overview?.expiringSoon ?? [];
+
+  return (
+    <div className="aura-hdr-dock">
+      {overview && (
+        <div ref={popoverRef} className="aura-health-wrap">
+          <button
+            type="button"
+            className={`aura-hdr-seg ${healthOpen ? "is-open" : ""}`}
+            aria-expanded={healthOpen}
+            aria-haspopup="dialog"
+            onClick={() => {
+              setAssetOpen(false);
+              setHealthOpen((v) => !v);
+            }}
+            title={`集群遥测 · ${connInfo.label}`}
+          >
+            <span className={`aura-dot is-pulse ${dotCls}`} />
+            <span className="aura-hdr-stat">
+              <strong className="aura-hdr-num">
+                <SmoothValue
+                  value={overview.online}
+                  format={(v) => String(Math.round(v))}
+                  epsilon={0.08}
+                />
+              </strong>
+              <span className="aura-hdr-dim">/{overview.total}</span>
+              <span className="aura-hdr-lbl">在线</span>
+            </span>
+          </button>
+
+          {healthMounted && (
+            <div
+              className={`aura-popover ${healthOpen ? "" : "is-closing"}`}
+              role="dialog"
+              aria-label="星群实时遥测"
+            >
+              <div className="aura-popover-head">
+                <span className="aura-popover-title">集群实时遥测</span>
+                <span className={`aura-popover-badge ${dotCls}`}>
+                  {connInfo.tone ? connInfo.label : health.label}
+                </span>
+              </div>
+
+              <div className="aura-popover-metrics">
+                <div className="aura-popover-metric">
+                  <div className="aura-popover-k">CPU 均值</div>
+                  <div className="aura-popover-v">
+                    <SmoothValue
+                      value={overview.resources.cpuAvg}
+                      format={(v) => `${Math.max(0, v).toFixed(1)}%`}
+                      epsilon={0.03}
+                    />
+                  </div>
+                </div>
+                <div className="aura-popover-metric">
+                  <div className="aura-popover-k">内存均值</div>
+                  <div className="aura-popover-v">
+                    <SmoothValue
+                      value={overview.resources.memoryAvg}
+                      format={(v) => `${Math.max(0, v).toFixed(1)}%`}
+                      epsilon={0.03}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {overview.todayTraffic.top && (
+                <div className="aura-popover-list">
+                  <div className="aura-popover-sub">今日流量最高</div>
+                  <button
+                    type="button"
+                    className="aura-popover-item"
+                    onClick={() => {
+                      setHealthOpen(false);
+                      onOpenNode(overview.todayTraffic.top!.sid);
+                    }}
+                  >
+                    <span className="aura-popover-item-name">
+                      {overview.todayTraffic.top.name}
+                    </span>
+                    <SmoothValue
+                      value={overview.todayTraffic.top.used}
+                      format={(v) => ds.format.bytes(Math.max(0, v)).text}
+                      epsilon={1}
+                      className="aura-popover-item-val tone-gold"
+                    />
+                  </button>
+                </div>
+              )}
+
+              <HeaderWatchNodes
+                offlineCount={overview.offline}
+                onSelectNode={(sid) => {
+                  setHealthOpen(false);
+                  onOpenNode(sid);
+                }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {overview && showAsset && assetPreview && (
+        <span className="aura-hdr-sep" aria-hidden="true" />
+      )}
+
+      {showAsset && assetPreview && (
+        <div ref={assetPopoverRef} className="aura-health-wrap aura-hdr-asset-group">
+          <button
+            type="button"
+            className={`aura-hdr-seg is-asset ${assetOpen ? "is-open" : ""}`}
+            aria-expanded={assetOpen}
+            aria-haspopup="dialog"
+            onClick={() => {
+              setHealthOpen(false);
+              setAssetOpen((v) => !v);
+            }}
+            title={
+              valueDisplayMode === "created"
+                ? "已创造价值 · 点击查看明细"
+                : "剩余价值 · 点击查看明细"
+            }
+          >
+            <span key={hideCash ? "masked" : "open"} className="cw-val-flip">
+              {hideCash ? maskedMoney : fmtMoney(primaryAssetVal)}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="aura-hdr-eye"
+            onClick={onToggleCash}
+            aria-label={hideCash ? "显示资产金额" : "隐藏资产金额"}
+            title={hideCash ? "显示金额" : "隐藏金额"}
+          >
+            {hideCash ? <EyeOff size={12} /> : <Eye size={12} />}
+          </button>
+
+          {assetMounted && (
+            <div
+              className={`aura-popover ${assetOpen ? "" : "is-closing"}`}
+              role="dialog"
+              aria-label="资产与续费明细"
+            >
+              <div className="aura-popover-head">
+                <span className="aura-popover-title">资产估值明细</span>
+                <button
+                  type="button"
+                  className="aura-popover-eye"
+                  onClick={onToggleCash}
+                  title={hideCash ? "显示金额" : "隐藏金额"}
+                >
+                  {hideCash ? <Eye size={12} /> : <EyeOff size={12} />}
+                  <span>{hideCash ? "显示" : "隐藏"}</span>
+                </button>
+              </div>
+
+              <div className="aura-popover-metrics">
+                <div className="aura-popover-metric">
+                  <div className="aura-popover-k">剩余价值</div>
+                  <div
+                    className={`aura-popover-v ${valueDisplayMode !== "created" ? "tone-gold" : ""}`}
+                  >
+                    <span key={hideCash ? "m1" : "o1"} className="cw-val-flip">
+                      {hideCash ? "••••" : fmtMoney(assetPreview.remaining)}
+                    </span>
+                  </div>
+                </div>
+                <div className="aura-popover-metric">
+                  <div className="aura-popover-k">已创造价值</div>
+                  <div
+                    className={`aura-popover-v ${valueDisplayMode === "created" ? "tone-gold" : ""}`}
+                  >
+                    <span key={hideCash ? "m2" : "o2"} className="cw-val-flip">
+                      {hideCash ? "••••" : fmtMoney(assetPreview.created)}
+                    </span>
+                  </div>
+                </div>
+                <div className="aura-popover-metric">
+                  <div className="aura-popover-k">月均成本 (30d)</div>
+                  <div className="aura-popover-v">
+                    <span key={hideCash ? "m3" : "o3"} className="cw-val-flip">
+                      {hideCash ? "••••" : fmtMoney(assetPreview.monthlyCost30d)}
+                    </span>
+                  </div>
+                </div>
+                <div className="aura-popover-metric">
+                  <div className="aura-popover-k">计费节点</div>
+                  <div className="aura-popover-v">
+                    {assetPreview.convertedNodeCount}/{assetPreview.billingNodeCount}
+                  </div>
+                </div>
+              </div>
+
+              {(assetPreview.renewal.total > 0 || expiringSoon.length > 0) && (
+                <div className="aura-popover-list">
+                  <div className="aura-popover-sub">
+                    7 天内即将到期 ({expiringSoon.length || assetPreview.renewal.total})
+                  </div>
+                  {expiringSoon.slice(0, 4).map((item) => (
+                    <button
+                      key={item.sid}
+                      type="button"
+                      className="aura-popover-item"
+                      onClick={() => {
+                        setAssetOpen(false);
+                        onOpenNode(item.sid);
+                      }}
+                    >
+                      <span className="aura-popover-item-name">{item.name}</span>
+                      <span
+                        className={`aura-popover-item-val ${
+                          item.daysLeft <= 3 ? "tone-bad" : "tone-warn"
+                        }`}
+                      >
+                        {item.daysLeft <= 0 ? "今日到期" : `${item.daysLeft}天`}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
+
+export const Header = memo(function Header({
+  config,
+  route,
+  hideCash,
+  onToggleCash,
+  onOpenNode,
+}: HeaderProps) {
+  const ds = getDs();
+  const brandUid = useId().replace(/:/g, "");
+  const siteLogoUrl = config.site.logoUrl || config.site.iconUrl || null;
+  const progressRef = useRef<HTMLSpanElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
+  const navSliderRef = useRef<HTMLSpanElement | null>(null);
+  const prevSliderRef = useRef<{ left: number; width: number } | null>(null);
+  const navAnimRef = useRef<Animation | null>(null);
+  const navRouteKey = `${route.page}:${route.layout === "standalone" ? "1" : "0"}`;
+  const prevNavRouteRef = useRef<string>(navRouteKey);
+
+  // Subtle 1px golden scroll progress rail at header bottom (pure GPU scaleX)
+  useEffect(() => {
+    let raf = 0;
+    const sync = () => {
+      raf = 0;
+      if (!progressRef.current) return;
+      const doc = document.documentElement;
+      const max = Math.max(0, doc.scrollHeight - window.innerHeight);
+      const ratio = max > 20 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+      progressRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    };
+    const onScroll = () => {
+      if (!raf) raf = window.requestAnimationFrame(sync);
+    };
+    sync();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [route.page, route.params.sid, route.params.key]);
+
   const isStandalone = route.layout === "standalone";
 
   useLayoutEffect(() => {
@@ -221,15 +535,6 @@ export const Header = memo(function Header({
     };
   }, []);
 
-  const watchNodes = useMemo(() => {
-    if (!nodes.length) return [];
-    const offline = nodes.filter((n) => !n.online);
-    if (offline.length > 0) return offline.slice(0, 4);
-    return [...nodes]
-      .sort((a, b) => (b.cpu.usage ?? 0) - (a.cpu.usage ?? 0))
-      .slice(0, 3);
-  }, [nodes]);
-
   if (isStandalone) {
     const standaloneTitle = `${config.serviceStatus.siteName || config.site.name} 服务状态`;
     return (
@@ -317,34 +622,6 @@ export const Header = memo(function Header({
     }
     return window.location.pathname === href;
   };
-
-  const valueDisplayMode = config.home.assetPreview.valueDisplayMode;
-  const primaryAssetVal =
-    valueDisplayMode === "created" ? assetPreview?.created : assetPreview?.remaining;
-  const showAsset =
-    config.home.assetPreview.visible &&
-    assetPreview &&
-    assetPreview.readState === "ok" &&
-    primaryAssetVal != null;
-
-  const digits = Math.max(0, Math.min(5, config.home.assetPreview.digits));
-  const assetCurrency: string = assetPreview?.currency || "CNY";
-  const fmtMoney = (v: number | null | undefined) =>
-    v == null ? "—" : ds.format.money(v, assetCurrency, digits).text;
-  const maskedMoney = assetCurrency === "USD" ? "$ •••••" : assetCurrency === "EUR" ? "€ •••••" : "¥ •••••";
-
-  const dotCls =
-    connInfo.tone === "is-bad"
-      ? "is-bad"
-      : connInfo.tone === "is-warn"
-        ? "is-warn"
-        : health.tone === "bad"
-          ? "is-bad"
-          : health.tone === "warn"
-            ? "is-warn"
-            : "";
-
-  const expiringSoon = overview?.expiringSoon ?? [];
 
   return (
     <header className={`aura-header ${config.navigation.scroll === "scroll" ? "is-scroll" : ""}`}>
@@ -440,254 +717,12 @@ export const Header = memo(function Header({
         </div>
 
         <div className="aura-header-right">
-          {(overview || (showAsset && assetPreview)) && (
-            <div className="aura-hdr-dock">
-              {overview && (
-                <div ref={popoverRef} className="aura-health-wrap">
-                  <button
-                    type="button"
-                    className={`aura-hdr-seg ${healthOpen ? "is-open" : ""}`}
-                    aria-expanded={healthOpen}
-                    aria-haspopup="dialog"
-                    onClick={() => {
-                      setAssetOpen(false);
-                      setHealthOpen((v) => !v);
-                    }}
-                    title={`集群遥测 · ${connInfo.label}`}
-                  >
-                    <span className={`aura-dot is-pulse ${dotCls}`} />
-                    <span className="aura-hdr-stat">
-                      <strong className="aura-hdr-num">
-                        <SmoothValue
-                          value={overview.online}
-                          format={(v) => String(Math.round(v))}
-                          epsilon={0.08}
-                        />
-                      </strong>
-                      <span className="aura-hdr-dim">/{overview.total}</span>
-                      <span className="aura-hdr-lbl">在线</span>
-                    </span>
-                  </button>
-
-                  {healthMounted && (
-                    <div
-                      className={`aura-popover ${healthOpen ? "" : "is-closing"}`}
-                      role="dialog"
-                      aria-label="星群实时遥测"
-                    >
-                      <div className="aura-popover-head">
-                        <span className="aura-popover-title">集群实时遥测</span>
-                        <span className={`aura-popover-badge ${dotCls}`}>
-                          {connInfo.tone ? connInfo.label : health.label}
-                        </span>
-                      </div>
-
-                      <div className="aura-popover-metrics">
-                        <div className="aura-popover-metric">
-                          <div className="aura-popover-k">CPU 均值</div>
-                          <div className="aura-popover-v">
-                            <SmoothValue
-                              value={overview.resources.cpuAvg}
-                              format={(v) => `${Math.max(0, v).toFixed(1)}%`}
-                              epsilon={0.03}
-                            />
-                          </div>
-                        </div>
-                        <div className="aura-popover-metric">
-                          <div className="aura-popover-k">内存均值</div>
-                          <div className="aura-popover-v">
-                            <SmoothValue
-                              value={overview.resources.memoryAvg}
-                              format={(v) => `${Math.max(0, v).toFixed(1)}%`}
-                              epsilon={0.03}
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      {overview.todayTraffic.top && (
-                        <div className="aura-popover-list">
-                          <div className="aura-popover-sub">今日流量最高</div>
-                          <button
-                            type="button"
-                            className="aura-popover-item"
-                            onClick={() => {
-                              setHealthOpen(false);
-                              onOpenNode(overview.todayTraffic.top!.sid);
-                            }}
-                          >
-                            <span className="aura-popover-item-name">
-                              {overview.todayTraffic.top.name}
-                            </span>
-                            <SmoothValue
-                              value={overview.todayTraffic.top.used}
-                              format={(v) => ds.format.bytes(Math.max(0, v)).text}
-                              epsilon={1}
-                              className="aura-popover-item-val tone-gold"
-                            />
-                          </button>
-                        </div>
-                      )}
-
-                      {watchNodes.length > 0 && (
-                        <div className="aura-popover-list">
-                          <div className="aura-popover-sub">
-                            {overview.offline > 0 ? "离线节点" : "当前最高 CPU 负载"}
-                          </div>
-                          {watchNodes.map((n) => (
-                            <button
-                              key={n.sid}
-                              type="button"
-                              className="aura-popover-item"
-                              onClick={() => {
-                                setHealthOpen(false);
-                                onOpenNode(n.sid);
-                              }}
-                            >
-                              <span className="aura-popover-item-name">{n.name}</span>
-                              {!n.online ? (
-                                <span className="aura-popover-item-val tone-bad">OFFLINE</span>
-                              ) : (
-                                <SmoothValue
-                                  value={n.cpu.usage}
-                                  format={(v) => `${Math.max(0, v).toFixed(1)}%`}
-                                  epsilon={0.03}
-                                  className="aura-popover-item-val tone-gold"
-                                />
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {overview && showAsset && assetPreview && (
-                <span className="aura-hdr-sep" aria-hidden="true" />
-              )}
-
-              {showAsset && assetPreview && (
-                <div ref={assetPopoverRef} className="aura-health-wrap aura-hdr-asset-group">
-                  <button
-                    type="button"
-                    className={`aura-hdr-seg is-asset ${assetOpen ? "is-open" : ""}`}
-                    aria-expanded={assetOpen}
-                    aria-haspopup="dialog"
-                    onClick={() => {
-                      setHealthOpen(false);
-                      setAssetOpen((v) => !v);
-                    }}
-                    title={
-                      valueDisplayMode === "created"
-                        ? "已创造价值 · 点击查看明细"
-                        : "剩余价值 · 点击查看明细"
-                    }
-                  >
-                    <span key={hideCash ? "masked" : "open"} className="cw-val-flip">
-                      {hideCash ? maskedMoney : fmtMoney(primaryAssetVal)}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="aura-hdr-eye"
-                    onClick={onToggleCash}
-                    aria-label={hideCash ? "显示资产金额" : "隐藏资产金额"}
-                    title={hideCash ? "显示金额" : "隐藏金额"}
-                  >
-                    {hideCash ? <EyeOff size={12} /> : <Eye size={12} />}
-                  </button>
-
-                  {assetMounted && (
-                    <div
-                      className={`aura-popover ${assetOpen ? "" : "is-closing"}`}
-                      role="dialog"
-                      aria-label="资产与续费明细"
-                    >
-                      <div className="aura-popover-head">
-                        <span className="aura-popover-title">资产估值明细</span>
-                        <button
-                          type="button"
-                          className="aura-popover-eye"
-                          onClick={onToggleCash}
-                          title={hideCash ? "显示金额" : "隐藏金额"}
-                        >
-                          {hideCash ? <Eye size={12} /> : <EyeOff size={12} />}
-                          <span>{hideCash ? "显示" : "隐藏"}</span>
-                        </button>
-                      </div>
-
-                      <div className="aura-popover-metrics">
-                        <div className="aura-popover-metric">
-                          <div className="aura-popover-k">剩余价值</div>
-                          <div
-                            className={`aura-popover-v ${valueDisplayMode !== "created" ? "tone-gold" : ""}`}
-                          >
-                            <span key={hideCash ? "m1" : "o1"} className="cw-val-flip">
-                              {hideCash ? "••••" : fmtMoney(assetPreview.remaining)}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="aura-popover-metric">
-                          <div className="aura-popover-k">已创造价值</div>
-                          <div
-                            className={`aura-popover-v ${valueDisplayMode === "created" ? "tone-gold" : ""}`}
-                          >
-                            <span key={hideCash ? "m2" : "o2"} className="cw-val-flip">
-                              {hideCash ? "••••" : fmtMoney(assetPreview.created)}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="aura-popover-metric">
-                          <div className="aura-popover-k">月均成本 (30d)</div>
-                          <div className="aura-popover-v">
-                            <span key={hideCash ? "m3" : "o3"} className="cw-val-flip">
-                              {hideCash ? "••••" : fmtMoney(assetPreview.monthlyCost30d)}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="aura-popover-metric">
-                          <div className="aura-popover-k">计费节点</div>
-                          <div className="aura-popover-v">
-                            {assetPreview.convertedNodeCount}/{assetPreview.billingNodeCount}
-                          </div>
-                        </div>
-                      </div>
-
-                      {(assetPreview.renewal.total > 0 || expiringSoon.length > 0) && (
-                        <div className="aura-popover-list">
-                          <div className="aura-popover-sub">
-                            7 天内即将到期 ({expiringSoon.length || assetPreview.renewal.total})
-                          </div>
-                          {expiringSoon.slice(0, 4).map((item) => (
-                            <button
-                              key={item.sid}
-                              type="button"
-                              className="aura-popover-item"
-                              onClick={() => {
-                                setAssetOpen(false);
-                                onOpenNode(item.sid);
-                              }}
-                            >
-                              <span className="aura-popover-item-name">{item.name}</span>
-                              <span
-                                className={`aura-popover-item-val ${
-                                  item.daysLeft <= 3 ? "tone-bad" : "tone-warn"
-                                }`}
-                              >
-                                {item.daysLeft <= 0 ? "今日到期" : `${item.daysLeft}天`}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+          <HeaderTelemetryDock
+            config={config}
+            hideCash={hideCash}
+            onToggleCash={onToggleCash}
+            onOpenNode={onOpenNode}
+          />
 
           {config.viewer.signedIn ? (
             <a href="/admin" className="aura-hdr-action" title="进入管理后台">

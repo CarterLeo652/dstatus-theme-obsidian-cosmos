@@ -5,17 +5,12 @@ import { FluidHeightBox } from "../components/FluidHeightBox";
 import { NodeGrid } from "../components/NodeGrid";
 import { SlidingPillGroup } from "../components/SlidingPillGroup";
 import { TitaniumSelect, type SelectOption } from "../components/TitaniumSelect";
-import type { HomeNetworkMode, OverviewValue, SortKey, ThemeConfig } from "../dstatus-theme";
+import type { SortKey, ThemeConfig } from "../dstatus-theme";
 import { getDs, useResource, useStore } from "../sdk";
 import { getNodeRegion } from "../utils/metrics";
 
 interface HomePageProps {
-  overview: OverviewValue | null;
   config: ThemeConfig;
-  viewMode: "cards" | "list";
-  onSetView: (view: "cards" | "list") => void;
-  netMode: HomeNetworkMode;
-  onToggleNetMode: () => void;
   onOpenNode: (sid: string) => void;
 }
 
@@ -45,12 +40,7 @@ const SORT_OPTIONS: SelectOption<SortKey>[] = [
 const ASC_DEFAULT_KEYS = new Set<SortKey>(["name", "latency", "expiry", "remainingTraffic"]);
 
 export function HomePage({
-  overview,
   config,
-  viewMode,
-  onSetView,
-  netMode,
-  onToggleNetMode,
   onOpenNode,
 }: HomePageProps) {
   const ds = getDs();
@@ -59,7 +49,23 @@ export function HomePage({
   const queryRes = useResource(ds.homeQuery.results);
   const netRes = useResource(ds.network);
   const allNodesRes = useResource(ds.nodes);
+  const prefView = useStore(ds.preferences.homeView);
+  const prefNet = useStore(ds.preferences.homeNetwork);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const viewMode: "cards" | "list" = prefView === "list" ? "list" : "cards";
+  const netMode = prefNet;
+
+  const onSetView = useCallback(
+    (next: "cards" | "list") => {
+      ds.preferences.homeView.set(next === "list" ? "list" : "card");
+    },
+    [ds],
+  );
+
+  const onToggleNetMode = useCallback(() => {
+    ds.preferences.homeNetwork.set(prefNet === "isp" ? "aggregate" : "isp");
+  }, [ds, prefNet]);
 
   const [selectedRegion, setSelectedRegion] = useState<string>("");
 
@@ -144,7 +150,6 @@ export function HomePage({
     <main className="aura-main">
       {config.home.nodesEnabled && (
         <CommandHero
-          overview={overview}
           nodes={allNodes}
           siteName={config.site.name}
           showRegions={showRegions}

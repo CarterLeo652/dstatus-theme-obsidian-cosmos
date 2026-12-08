@@ -59,8 +59,8 @@ void main() {
   gl_Position = vec4(px, py, 0.0, 1.0);
 
   float twinkle = 0.78 + 0.22 * sin(u_time * (1.1 + a_phase * 2.2) + a_phase * 62.83);
-  float pt = (a_size * (19.5 + u_warp * 5.5) * u_dpr) / camDist;
-  gl_PointSize = clamp(pt, 1.05 * u_dpr, 20.0 * u_dpr);
+  float pt = (a_size * (21.0 + u_warp * 5.5) * u_dpr) / camDist;
+  gl_PointSize = clamp(pt, 1.15 * u_dpr, 20.0 * u_dpr);
 
   float farFade = smoothstep(60.0, 14.0, camDist);
   float nearFade = smoothstep(0.8, 4.2, camDist);
@@ -500,7 +500,7 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
     if (!gl) return;
 
     const isNarrow = window.innerWidth <= 780;
-    const starCount = isNarrow ? 28000 : 52000;
+    const starCount = isNarrow ? 15000 : 28000;
     const geom = buildCosmicWebGeometry(starCount);
 
     let starProg: WebGLProgram | null = null;
@@ -600,7 +600,7 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
     let dpr = 1;
 
     const resize = () => {
-      dpr = Math.min(2, window.devicePixelRatio || 1);
+      dpr = Math.min(1.5, window.devicePixelRatio || 1);
       w = Math.max(320, Math.round(window.innerWidth * dpr));
       h = Math.max(320, Math.round(window.innerHeight * dpr));
       canvas.width = w;
@@ -690,19 +690,37 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
 
     let rafId = 0;
     let startTime: number | null = null;
+    let lastRenderAt = 0;
     let lastHudUpdate = -1;
 
     const render = (now: number) => {
       rafId = window.requestAnimationFrame(render);
       if (document.hidden || contextLost || !starProg || !nebulaProg || !lineProg) return;
-      if (startTime === null) startTime = now;
+      if (startTime === null) {
+        startTime = now;
+        lastRenderAt = now - 16;
+      }
+
+      // Adaptive frame pacing: full 60fps during scroll/warp/mouse-parallax/meteor, 30fps when serene
+      const isInteractive =
+        Math.abs(state.targetCamZ - state.camZ) > 0.012 ||
+        state.warp > 0.006 ||
+        Math.abs(state.tmx - state.mx) > 0.0025 ||
+        Math.abs(state.tmy - state.my) > 0.0025 ||
+        meteor.active;
+      if (!isInteractive && now - lastRenderAt < 31) return;
+
+      const dt = Math.min(0.06, Math.max(0.001, (now - lastRenderAt) / 1000));
+      lastRenderAt = now;
       const elapsed = Math.max(0, (now - startTime) * 0.001);
 
-      state.camZ += (state.targetCamZ - state.camZ) * 0.065;
-      state.warp *= 0.945;
+      const camAlpha = 1 - Math.exp(-dt * 4.2);
+      state.camZ += (state.targetCamZ - state.camZ) * camAlpha;
+      state.warp *= Math.exp(-dt * 3.4);
       if (state.warp < 0.002) state.warp = 0;
-      state.mx += (state.tmx - state.mx) * 0.06;
-      state.my += (state.tmy - state.my) * 0.06;
+      const mouseAlpha = 1 - Math.exp(-dt * 3.8);
+      state.mx += (state.tmx - state.mx) * mouseAlpha;
+      state.my += (state.tmy - state.my) * mouseAlpha;
 
       // Update microscopic astronomical Z-DEPTH HUD at ~10Hz (zero React overhead)
       if (depthTextRef.current && elapsed - lastHudUpdate > 0.1) {

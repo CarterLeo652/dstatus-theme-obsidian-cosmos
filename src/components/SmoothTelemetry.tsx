@@ -119,6 +119,7 @@ export const SmoothBar = memo(function SmoothBar({
   className,
 }: SmoothBarProps) {
   const fillRef = useRef<HTMLDivElement | null>(null);
+  const tipRailRef = useRef<HTMLSpanElement | null>(null);
   const tipRef = useRef<HTMLSpanElement | null>(null);
   const tweenRef = useRef<ScalarTweenHandle | null>(null);
   const hadValueRef = useRef<boolean>(false);
@@ -131,8 +132,13 @@ export const SmoothBar = memo(function SmoothBar({
   useEffect(() => {
     const paint = (v: number) => {
       const safe = Math.max(0, Math.min(100, v));
+      const ratio = safe / 100;
       if (fillRef.current) {
-        fillRef.current.style.width = `${safe.toFixed(2)}%`;
+        fillRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      }
+      if (tipRailRef.current) {
+        const shift = Math.max(-96, safe - 100);
+        tipRailRef.current.style.transform = `translate3d(${shift.toFixed(2)}%, 0, 0)`;
       }
       if (tipRef.current) {
         const tipAlpha = safe <= 0.35 ? 0 : Math.min(1, safe / 2.2);
@@ -171,19 +177,27 @@ export const SmoothBar = memo(function SmoothBar({
           ? "aura-fluid-track is-table"
           : "aura-fluid-track is-quota";
 
+  const initRatio = (initialPctRef.current / 100).toFixed(4);
+  const initShift = Math.max(-96, initialPctRef.current - 100).toFixed(2);
+
   return (
     <div className={`${trackCls} ${className || ""}`} aria-hidden="true">
       <div
         ref={fillRef}
         className={`aura-fluid-fill is-${tone}`}
-        style={{ width: `${initialPctRef.current.toFixed(2)}%` }}
+        style={{ transform: `scaleX(${initRatio})` }}
+      />
+      <span
+        ref={tipRailRef}
+        className={`aura-fluid-tip-rail is-${tone}`}
+        style={{ transform: `translate3d(${initShift}%, 0, 0)` }}
       >
         <span
           ref={tipRef}
           className="aura-fluid-tip"
           style={{ opacity: initialPctRef.current <= 0.35 ? 0 : 1 }}
         />
-      </div>
+      </span>
     </div>
   );
 });

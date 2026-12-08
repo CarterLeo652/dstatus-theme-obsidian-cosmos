@@ -66,52 +66,133 @@ function lonLatToVec(lon: number, lat: number): [number, number, number] {
   return [cosLa * Math.sin(lo), Math.sin(la), cosLa * Math.cos(lo)];
 }
 
-function projectOrtho(
-  lon: number,
-  lat: number,
+interface OrthoBasis {
+  cLo: number;
+  sLo: number;
+  cLa: number;
+  sLa: number;
+  cx: number;
+  cy: number;
+  R: number;
+}
+
+function makeBasis(
   rotLon: number,
   rotLat: number,
   cx: number,
   cy: number,
-  radius: number,
+  R: number,
+): OrthoBasis {
+  const rLo = rotLon * DEG;
+  const rLa = rotLat * DEG;
+  return {
+    cLo: Math.cos(rLo),
+    sLo: Math.sin(rLo),
+    cLa: Math.cos(rLa),
+    sLa: Math.sin(rLa),
+    cx,
+    cy,
+    R,
+  };
+}
+
+function projectVec(
+  vx: number,
+  vy: number,
+  vz: number,
+  b: OrthoBasis,
   alt = 1,
 ): { x: number; y: number; z: number } {
-  const la = lat * DEG;
-  const dLo = (lon - rotLon) * DEG;
-  const rLa = rotLat * DEG;
-
-  const cosLa = Math.cos(la);
-  const sinLa = Math.sin(la);
-  const cosDLo = Math.cos(dLo);
-  const sinDLo = Math.sin(dLo);
-  const cosRLa = Math.cos(rLa);
-  const sinRLa = Math.sin(rLa);
-
-  const x3 = cosLa * sinDLo;
-  const y3 = cosRLa * sinLa - sinRLa * cosLa * cosDLo;
-  const z3 = sinRLa * sinLa + cosRLa * cosLa * cosDLo;
-
-  const r = radius * alt;
-  return { x: cx + x3 * r, y: cy - y3 * r, z: z3 };
+  const x1 = vx * b.cLo - vz * b.sLo;
+  const z1 = vx * b.sLo + vz * b.cLo;
+  const y2 = vy * b.cLa - z1 * b.sLa;
+  const z2 = vy * b.sLa + z1 * b.cLa;
+  const r = b.R * alt;
+  return { x: b.cx + x1 * r, y: b.cy - y2 * r, z: z2 };
 }
+
+interface CompiledCountry {
+  code: string;
+  rings: Float32Array[];
+}
+
+function compileOutline(outline: MapOutline): CompiledCountry[] {
+  const out: CompiledCountry[] = [];
+  for (const country of outline.countries) {
+    const rings: Float32Array[] = [];
+    for (const poly of country.polygons) {
+      for (const ring of poly) {
+        if (ring.length < 2) continue;
+        const buf = new Float32Array(ring.length * 3);
+        for (let i = 0; i < ring.length; i++) {
+          const [lo, la] = ring[i];
+          const [vx, vy, vz] = lonLatToVec(lo, la);
+          const o = i * 3;
+          buf[o] = vx;
+          buf[o + 1] = vy;
+          buf[o + 2] = vz;
+        }
+        rings.push(buf);
+      }
+    }
+    if (rings.length > 0) {
+      out.push({ code: country.code.toUpperCase(), rings });
+    }
+  }
+  return out;
+}
+
+// Precomputed static graticule unit-vector rings (zero per-frame trig)
+const GRATICULE_PARALLELS: { isEquator: boolean; pts: Float32Array }[] = (() => {
+  const list: { isEquator: boolean; pts: Float32Array }[] = [];
+  for (let lat = -60; lat <= 60; lat += 30) {
+    const count = 61;
+    const pts = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const lon = -180 + i * 6;
+      const [vx, vy, vz] = lonLatToVec(lon, lat);
+      pts[i * 3] = vx;
+      pts[i * 3 + 1] = vy;
+      pts[i * 3 + 2] = vz;
+    }
+    list.push({ isEquator: lat === 0, pts });
+  }
+  return list;
+})();
+
+const GRATICULE_MERIDIANS: Float32Array[] = (() => {
+  const list: Float32Array[] = [];
+  for (let lon = -180; lon < 180; lon += 30) {
+    const count = 29;
+    const pts = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const lat = -84 + i * 6;
+      const [vx, vy, vz] = lonLatToVec(lon, lat);
+      pts[i * 3] = vx;
+      pts[i * 3 + 1] = vy;
+      pts[i * 3 + 2] = vz;
+    }
+    list.push(pts);
+  }
+  return list;
+})();
 
 interface SlerpArc {
   va: [number, number, number];
   vb: [number, number, number];
   omega: number;
   sinO: number;
+  liftScale: number;
+  samples: Float32Array; // 49 * 4: vx, vy, vz, alt
 }
 
-function createSlerpArc(a: MapCoordinate, b: MapCoordinate): SlerpArc {
-  const va = lonLatToVec(a[0], a[1]);
-  const vb = lonLatToVec(b[0], b[1]);
-  const dot = Math.max(-1, Math.min(1, va[0] * vb[0] + va[1] * vb[1] + va[2] * vb[2]));
-  const omega = Math.acos(dot);
-  return { va, vb, omega, sinO: Math.sin(omega) };
-}
-
-function evalSlerpArc(arc: SlerpArc, t: number): { lon: number; lat: number } {
-  const { va, vb, omega, sinO } = arc;
+function evalSlerpVec(
+  va: [number, number, number],
+  vb: [number, number, number],
+  omega: number,
+  sinO: number,
+  t: number,
+): [number, number, number] {
   let x: number;
   let y: number;
   let z: number;
@@ -127,13 +208,28 @@ function evalSlerpArc(arc: SlerpArc, t: number): { lon: number; lat: number } {
     z = va[2] * s0 + vb[2] * s1;
   }
   const len = Math.hypot(x, y, z) || 1;
-  x /= len;
-  y /= len;
-  z /= len;
-  return {
-    lon: Math.atan2(x, z) / DEG,
-    lat: Math.asin(Math.max(-1, Math.min(1, y))) / DEG,
-  };
+  return [x / len, y / len, z / len];
+}
+
+function createSlerpArc(a: MapCoordinate, b: MapCoordinate): SlerpArc {
+  const va = lonLatToVec(a[0], a[1]);
+  const vb = lonLatToVec(b[0], b[1]);
+  const dot = Math.max(-1, Math.min(1, va[0] * vb[0] + va[1] * vb[1] + va[2] * vb[2]));
+  const omega = Math.acos(dot);
+  const sinO = Math.sin(omega);
+  const liftScale = Math.min(0.2, 0.08 + (omega / Math.PI) * 0.14);
+  const steps = 48;
+  const samples = new Float32Array((steps + 1) * 4);
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    const [vx, vy, vz] = evalSlerpVec(va, vb, omega, sinO, t);
+    const o = s * 4;
+    samples[o] = vx;
+    samples[o + 1] = vy;
+    samples[o + 2] = vz;
+    samples[o + 3] = 1 + liftScale * Math.sin(t * Math.PI);
+  }
+  return { va, vb, omega, sinO, liftScale, samples };
 }
 
 function evalQuadBezier(
@@ -183,6 +279,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mapModRef = useRef<Awaited<ReturnType<typeof ds.load<"map">>> | null>(null);
   const outlineRef = useRef<MapOutline | null>(null);
+  const compiledRef = useRef<CompiledCountry[] | null>(null);
   const pinsRef = useRef<ScreenPin[]>([]);
   const [tipPin, setTipPin] = useState<ScreenPin | null>(null);
 
@@ -237,7 +334,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
     initialized: false,
   });
 
-  // Load SDK lazy map outline once
+  // Load SDK lazy map outline once & precompile 3D unit vectors
   useEffect(() => {
     let alive = true;
     ds.load("map")
@@ -247,6 +344,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
         const outline = await mod.outline();
         if (!alive) return;
         outlineRef.current = outline;
+        compiledRef.current = compileOutline(outline);
       })
       .catch(() => {
         // Sphere, graticule, beacons, and arcs still render cleanly even if outline fails
@@ -297,15 +395,101 @@ export const StarMapGlobe = memo(function StarMapGlobe({
 
     let w = 360;
     let h = 216;
+    let dpr = 1;
+    let cx = w * 0.52;
+    let cy = h * 0.5;
+    let R = Math.min(w * 0.44, h * 0.45);
+    let haloGrad: CanvasGradient | null = null;
+    let sphereBgGrad: CanvasGradient | null = null;
+    let rimGrad: CanvasGradient | null = null;
+
+    // Offscreen 2D static base-map cache (reticle + all inactive countries)
+    let base2DCanvas: HTMLCanvasElement | null = null;
+    let base2DSig = "";
+
+    // Memoized active-region geometry (only rebuilt when region keys or SDK map module changes)
+    let activeGeoSig = "";
+    let cachedActiveSet = new Set<string>();
+    let cachedAnchored3D: { key: string; coord: MapCoordinate; vec: [number, number, number] }[] = [];
+    let cachedArcs3D: SlerpArc[] = [];
+    let cachedActiveOutlineCountries: MapOutline["countries"] = [];
+
+    const ensureActiveGeo = () => {
+      const list = activeRegionsRef.current;
+      const modReady = mapModRef.current ? "1" : "0";
+      const outlineReady = outlineRef.current ? "1" : "0";
+      let sig = `${modReady}:${outlineReady}:`;
+      for (let i = 0; i < list.length; i++) sig += `${list[i].key},`;
+      if (sig === activeGeoSig) return;
+      activeGeoSig = sig;
+
+      cachedActiveSet = new Set(list.map((r) => r.key));
+      cachedAnchored3D = [];
+      for (let i = 0; i < list.length; i++) {
+        const coord = resolveAnchor(list[i].key);
+        if (coord) {
+          cachedAnchored3D.push({
+            key: list[i].key,
+            coord,
+            vec: lonLatToVec(coord[0], coord[1]),
+          });
+        }
+      }
+      cachedArcs3D = [];
+      if (cachedAnchored3D.length >= 2) {
+        const hub = cachedAnchored3D[0];
+        for (let i = 1; i < cachedAnchored3D.length; i++) {
+          cachedArcs3D.push(createSlerpArc(hub.coord, cachedAnchored3D[i].coord));
+        }
+      }
+      cachedActiveOutlineCountries = outlineRef.current
+        ? outlineRef.current.countries.filter((c) => cachedActiveSet.has(c.code.toUpperCase()))
+        : [];
+    };
+
+    const rebuildGradients = () => {
+      cx = w * 0.52;
+      cy = h * 0.5;
+      R = Math.min(w * 0.44, h * 0.45);
+
+      const halo = ctx.createRadialGradient(cx, cy, R * 0.52, cx, cy, R * 1.18);
+      halo.addColorStop(0, "rgba(10, 10, 11, 0.36)");
+      halo.addColorStop(0.76, "rgba(240, 179, 90, 0.045)");
+      halo.addColorStop(0.88, "rgba(240, 179, 90, 0.11)");
+      halo.addColorStop(1, "rgba(240, 179, 90, 0)");
+      haloGrad = halo;
+
+      const sphereBg = ctx.createRadialGradient(
+        cx - R * 0.3,
+        cy - R * 0.3,
+        R * 0.1,
+        cx,
+        cy,
+        R,
+      );
+      sphereBg.addColorStop(0, "rgba(24, 21, 18, 0.32)");
+      sphereBg.addColorStop(0.75, "rgba(10, 10, 11, 0.52)");
+      sphereBg.addColorStop(1, "rgba(240, 179, 90, 0.09)");
+      sphereBgGrad = sphereBg;
+
+      const rim = ctx.createLinearGradient(cx + R, cy - R, cx - R, cy + R);
+      rim.addColorStop(0, "rgba(255, 232, 186, 0.55)");
+      rim.addColorStop(0.45, "rgba(240, 179, 90, 0.22)");
+      rim.addColorStop(1, "rgba(238, 233, 223, 0.08)");
+      rimGrad = rim;
+    };
+
     const resize = () => {
       const rect = wrapRef.current?.getBoundingClientRect();
       if (!rect || rect.width < 40 || rect.height < 40) return;
       w = rect.width;
       h = rect.height;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      rebuildGradients();
+      base2DSig = "";
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -327,7 +511,8 @@ export const StarMapGlobe = memo(function StarMapGlobe({
     };
 
     const draw3D = (dt: number) => {
-      const outline = outlineRef.current;
+      ensureActiveGeo();
+      const compiled = compiledRef.current;
 
       const rot = rotRef.current;
       const focusKey = localHoverKeyRef.current || hoveredRef.current || selectedRef.current;
@@ -358,20 +543,16 @@ export const StarMapGlobe = memo(function StarMapGlobe({
 
       ctx.clearRect(0, 0, w, h);
 
-      const cx = w * 0.52;
-      const cy = h * 0.5;
-      const R = Math.min(w * 0.44, h * 0.45);
+      const basis = makeBasis(rot.lon, rot.lat, cx, cy, R);
+      const { cLo, sLo, cLa, sLa } = basis;
 
-      // Subtle radial obsidian-gold atmospheric aura behind sphere
-      const halo = ctx.createRadialGradient(cx, cy, R * 0.52, cx, cy, R * 1.18);
-      halo.addColorStop(0, "rgba(10, 10, 11, 0.36)");
-      halo.addColorStop(0.76, "rgba(240, 179, 90, 0.045)");
-      halo.addColorStop(0.88, "rgba(240, 179, 90, 0.11)");
-      halo.addColorStop(1, "rgba(240, 179, 90, 0)");
-      ctx.fillStyle = halo;
-      ctx.beginPath();
-      ctx.arc(cx, cy, R * 1.18, 0, Math.PI * 2);
-      ctx.fill();
+      // Subtle radial obsidian-gold atmospheric aura behind sphere (cached gradient)
+      if (haloGrad) {
+        ctx.fillStyle = haloGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R * 1.18, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // Delicate oblique astronomical armillary ring
       ctx.save();
@@ -393,36 +574,90 @@ export const StarMapGlobe = memo(function StarMapGlobe({
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
       ctx.clip();
 
-      // Soft dark core shading
-      const sphereBg = ctx.createRadialGradient(
-        cx - R * 0.3,
-        cy - R * 0.3,
-        R * 0.1,
-        cx,
-        cy,
-        R,
-      );
-      sphereBg.addColorStop(0, "rgba(24, 21, 18, 0.32)");
-      sphereBg.addColorStop(0.75, "rgba(10, 10, 11, 0.52)");
-      sphereBg.addColorStop(1, "rgba(240, 179, 90, 0.09)");
-      ctx.fillStyle = sphereBg;
-      ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+      // Soft dark core shading (cached gradient)
+      if (sphereBgGrad) {
+        ctx.fillStyle = sphereBgGrad;
+        ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+      }
 
-      // Whisper-thin graticule (parallels & meridians)
+      // Whisper-thin graticule (precomputed unit vectors, batched into 2 strokes)
       ctx.lineWidth = 0.65;
-      for (let lat = -60; lat <= 60; lat += 30) {
-        ctx.strokeStyle =
-          lat === 0 ? "rgba(240, 179, 90, 0.13)" : "rgba(238, 233, 223, 0.055)";
-        ctx.beginPath();
+      ctx.strokeStyle = "rgba(238, 233, 223, 0.052)";
+      ctx.beginPath();
+      for (let p = 0; p < GRATICULE_PARALLELS.length; p++) {
+        const para = GRATICULE_PARALLELS[p];
+        if (para.isEquator) continue;
+        const pts = para.pts;
         let pen = false;
-        for (let lon = -180; lon <= 180; lon += 6) {
-          const pt = projectOrtho(lon, lat, rot.lon, rot.lat, cx, cy, R);
-          if (pt.z >= 0) {
+        for (let i = 0; i < pts.length; i += 3) {
+          const vx = pts[i];
+          const vy = pts[i + 1];
+          const vz = pts[i + 2];
+          const x1 = vx * cLo - vz * sLo;
+          const z1 = vx * sLo + vz * cLo;
+          const z2 = vy * sLa + z1 * cLa;
+          if (z2 >= 0) {
+            const sx = cx + x1 * R;
+            const sy = cy - (vy * cLa - z1 * sLa) * R;
             if (!pen) {
-              ctx.moveTo(pt.x, pt.y);
+              ctx.moveTo(sx, sy);
               pen = true;
             } else {
-              ctx.lineTo(pt.x, pt.y);
+              ctx.lineTo(sx, sy);
+            }
+          } else {
+            pen = false;
+          }
+        }
+      }
+      for (let m = 0; m < GRATICULE_MERIDIANS.length; m++) {
+        const pts = GRATICULE_MERIDIANS[m];
+        let pen = false;
+        for (let i = 0; i < pts.length; i += 3) {
+          const vx = pts[i];
+          const vy = pts[i + 1];
+          const vz = pts[i + 2];
+          const x1 = vx * cLo - vz * sLo;
+          const z1 = vx * sLo + vz * cLo;
+          const z2 = vy * sLa + z1 * cLa;
+          if (z2 >= 0) {
+            const sx = cx + x1 * R;
+            const sy = cy - (vy * cLa - z1 * sLa) * R;
+            if (!pen) {
+              ctx.moveTo(sx, sy);
+              pen = true;
+            } else {
+              ctx.lineTo(sx, sy);
+            }
+          } else {
+            pen = false;
+          }
+        }
+      }
+      ctx.stroke();
+
+      // Golden equator ring
+      const eq = GRATICULE_PARALLELS[2]; // lat === 0
+      if (eq) {
+        const pts = eq.pts;
+        ctx.strokeStyle = "rgba(240, 179, 90, 0.13)";
+        ctx.beginPath();
+        let pen = false;
+        for (let i = 0; i < pts.length; i += 3) {
+          const vx = pts[i];
+          const vy = pts[i + 1];
+          const vz = pts[i + 2];
+          const x1 = vx * cLo - vz * sLo;
+          const z1 = vx * sLo + vz * cLo;
+          const z2 = vy * sLa + z1 * cLa;
+          if (z2 >= 0) {
+            const sx = cx + x1 * R;
+            const sy = cy - (vy * cLa - z1 * sLa) * R;
+            if (!pen) {
+              ctx.moveTo(sx, sy);
+              pen = true;
+            } else {
+              ctx.lineTo(sx, sy);
             }
           } else {
             pen = false;
@@ -431,48 +666,38 @@ export const StarMapGlobe = memo(function StarMapGlobe({
         ctx.stroke();
       }
 
-      for (let lon = -180; lon < 180; lon += 30) {
-        ctx.strokeStyle = "rgba(238, 233, 223, 0.05)";
+      // Draw precompiled 3D countries:
+      // Pass 1: batch ALL inactive countries into a SINGLE fill + stroke call
+      if (compiled) {
+        const activeCountries: CompiledCountry[] = [];
         ctx.beginPath();
-        let pen = false;
-        for (let lat = -84; lat <= 84; lat += 6) {
-          const pt = projectOrtho(lon, lat, rot.lon, rot.lat, cx, cy, R);
-          if (pt.z >= 0) {
-            if (!pen) {
-              ctx.moveTo(pt.x, pt.y);
-              pen = true;
-            } else {
-              ctx.lineTo(pt.x, pt.y);
-            }
-          } else {
-            pen = false;
+        let hasInactive = false;
+        for (let c = 0; c < compiled.length; c++) {
+          const country = compiled[c];
+          if (cachedActiveSet.has(country.code)) {
+            activeCountries.push(country);
+            continue;
           }
-        }
-        ctx.stroke();
-      }
-
-      // Draw countries when outline is ready
-      const activeSet = new Set(activeRegionsRef.current.map((r) => r.key));
-      for (const country of outline?.countries ?? []) {
-        const code = country.code.toUpperCase();
-        const isActive = activeSet.has(code);
-        const fw = isActive ? stepFocusWeight(code, focusKey === code, dt) : 0;
-
-        ctx.beginPath();
-        let hasVisible = false;
-        for (const poly of country.polygons) {
-          for (const ring of poly) {
+          const rings = country.rings;
+          for (let r = 0; r < rings.length; r++) {
+            const pts = rings[r];
             let pen = false;
-            for (let i = 0; i < ring.length; i++) {
-              const [lo, la] = ring[i];
-              const pt = projectOrtho(lo, la, rot.lon, rot.lat, cx, cy, R);
-              if (pt.z >= -0.02) {
-                hasVisible = true;
+            for (let i = 0; i < pts.length; i += 3) {
+              const vx = pts[i];
+              const vy = pts[i + 1];
+              const vz = pts[i + 2];
+              const x1 = vx * cLo - vz * sLo;
+              const z1 = vx * sLo + vz * cLo;
+              const z2 = vy * sLa + z1 * cLa;
+              if (z2 >= -0.02) {
+                hasInactive = true;
+                const sx = cx + x1 * R;
+                const sy = cy - (vy * cLa - z1 * sLa) * R;
                 if (!pen) {
-                  ctx.moveTo(pt.x, pt.y);
+                  ctx.moveTo(sx, sy);
                   pen = true;
                 } else {
-                  ctx.lineTo(pt.x, pt.y);
+                  ctx.lineTo(sx, sy);
                 }
               } else {
                 pen = false;
@@ -480,9 +705,47 @@ export const StarMapGlobe = memo(function StarMapGlobe({
             }
           }
         }
+        if (hasInactive) {
+          ctx.fillStyle = "rgba(238, 233, 223, 0.035)";
+          ctx.strokeStyle = "rgba(238, 233, 223, 0.15)";
+          ctx.lineWidth = 0.65;
+          ctx.fill();
+          ctx.stroke();
+        }
 
-        if (!hasVisible) continue;
-        if (isActive) {
+        // Pass 2: draw only the few active countries with smooth golden focus weight
+        for (let c = 0; c < activeCountries.length; c++) {
+          const country = activeCountries[c];
+          const fw = stepFocusWeight(country.code, focusKey === country.code, dt);
+          ctx.beginPath();
+          let hasVisible = false;
+          const rings = country.rings;
+          for (let r = 0; r < rings.length; r++) {
+            const pts = rings[r];
+            let pen = false;
+            for (let i = 0; i < pts.length; i += 3) {
+              const vx = pts[i];
+              const vy = pts[i + 1];
+              const vz = pts[i + 2];
+              const x1 = vx * cLo - vz * sLo;
+              const z1 = vx * sLo + vz * cLo;
+              const z2 = vy * sLa + z1 * cLa;
+              if (z2 >= -0.02) {
+                hasVisible = true;
+                const sx = cx + x1 * R;
+                const sy = cy - (vy * cLa - z1 * sLa) * R;
+                if (!pen) {
+                  ctx.moveTo(sx, sy);
+                  pen = true;
+                } else {
+                  ctx.lineTo(sx, sy);
+                }
+              } else {
+                pen = false;
+              }
+            }
+          }
+          if (!hasVisible) continue;
           const fillA = 0.16 + fw * 0.15;
           const strokeA = 0.46 + fw * 0.28;
           ctx.fillStyle = `rgba(240, 179, 90, ${fillA.toFixed(3)})`;
@@ -493,88 +756,79 @@ export const StarMapGlobe = memo(function StarMapGlobe({
           ctx.lineWidth = 0.85 + fw * 0.25;
           ctx.fill();
           ctx.stroke();
-        } else {
-          ctx.fillStyle = "rgba(238, 233, 223, 0.035)";
-          ctx.strokeStyle = "rgba(238, 233, 223, 0.15)";
-          ctx.lineWidth = 0.65;
-          ctx.fill();
-          ctx.stroke();
         }
       }
 
       ctx.restore();
 
-      // Crisp outer sphere limb rim
-      const rimGrad = ctx.createLinearGradient(cx + R, cy - R, cx - R, cy + R);
-      rimGrad.addColorStop(0, "rgba(255, 232, 186, 0.55)");
-      rimGrad.addColorStop(0.45, "rgba(240, 179, 90, 0.22)");
-      rimGrad.addColorStop(1, "rgba(238, 233, 223, 0.08)");
-      ctx.strokeStyle = rimGrad;
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.stroke();
+      // Crisp outer sphere limb rim (cached gradient)
+      if (rimGrad) {
+        ctx.strokeStyle = rimGrad;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, Math.PI * 2);
+        ctx.stroke();
+      }
 
-      // Active region coordinates
-      const anchored = activeRegionsRef.current
-        .map((r) => ({ region: r, coord: resolveAnchor(r.key) }))
-        .filter((x): x is { region: GlobeRegionSummary; coord: MapCoordinate } => x.coord != null);
-
-      // Draw 3D lifted great-circle arcs + continuous sub-pixel 60fps starlight comets
-      if (regionMap.arcs && anchored.length >= 2) {
-        const hub = anchored[0];
+      // Draw 3D lifted great-circle arcs (batched) + continuous sub-pixel 60fps starlight comets
+      if (regionMap.arcs && cachedArcs3D.length > 0) {
         const basePhase = (elapsedSec * 0.32) % 1;
-        const arcSteps = 48;
         const trailSteps = 12;
         const trailSpan = 0.17;
 
-        for (let i = 1; i < anchored.length; i++) {
-          const peer = anchored[i];
-          const arc = createSlerpArc(hub.coord, peer.coord);
-          const liftScale = Math.min(0.2, 0.08 + (arc.omega / Math.PI) * 0.14);
-
-          ctx.beginPath();
+        // Batched base amber arcs from precomputed 3D sample vectors
+        ctx.beginPath();
+        for (let a = 0; a < cachedArcs3D.length; a++) {
+          const samples = cachedArcs3D[a].samples;
           let pen = false;
-          for (let s = 0; s <= arcSteps; s++) {
-            const t = s / arcSteps;
-            const geo = evalSlerpArc(arc, t);
-            const alt = 1 + liftScale * Math.sin(t * Math.PI);
-            const pt = projectOrtho(geo.lon, geo.lat, rot.lon, rot.lat, cx, cy, R, alt);
-            if (pt.z >= -0.06) {
+          for (let s = 0; s < samples.length; s += 4) {
+            const vx = samples[s];
+            const vy = samples[s + 1];
+            const vz = samples[s + 2];
+            const alt = samples[s + 3];
+            const x1 = vx * cLo - vz * sLo;
+            const z1 = vx * sLo + vz * cLo;
+            const z2 = vy * sLa + z1 * cLa;
+            if (z2 >= -0.06) {
+              const rad = R * alt;
+              const sx = cx + x1 * rad;
+              const sy = cy - (vy * cLa - z1 * sLa) * rad;
               if (!pen) {
-                ctx.moveTo(pt.x, pt.y);
+                ctx.moveTo(sx, sy);
                 pen = true;
               } else {
-                ctx.lineTo(pt.x, pt.y);
+                ctx.lineTo(sx, sy);
               }
             } else {
               pen = false;
             }
           }
-          ctx.strokeStyle = "rgba(240, 179, 90, 0.28)";
-          ctx.lineWidth = 1;
-          ctx.stroke();
+        }
+        ctx.strokeStyle = "rgba(240, 179, 90, 0.28)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
 
-          // Continuous sub-pixel starlight comet with tapered luminous tail & soft bloom
-          if (!reducedMotion) {
-            const beadT = (basePhase + i * 0.31) % 1;
+        // Continuous sub-pixel starlight comets with tapered luminous tail & soft bloom
+        if (!reducedMotion) {
+          ctx.lineCap = "round";
+          for (let a = 0; a < cachedArcs3D.length; a++) {
+            const arc = cachedArcs3D[a];
+            const beadT = (basePhase + (a + 1) * 0.31) % 1;
             const env = Math.pow(Math.sin(beadT * Math.PI), 0.52);
 
-            // Tapered luminous tail
             let prevPt: { x: number; y: number; z: number } | null = null;
             for (let k = 0; k <= trailSteps; k++) {
               const frac = k / trailSteps;
               const tt = Math.max(0, beadT - (1 - frac) * trailSpan);
-              const geo = evalSlerpArc(arc, tt);
-              const alt = 1 + liftScale * Math.sin(tt * Math.PI);
-              const pt = projectOrtho(geo.lon, geo.lat, rot.lon, rot.lat, cx, cy, R, alt);
+              const [vx, vy, vz] = evalSlerpVec(arc.va, arc.vb, arc.omega, arc.sinO, tt);
+              const alt = 1 + arc.liftScale * Math.sin(tt * Math.PI);
+              const pt = projectVec(vx, vy, vz, basis, alt);
               if (prevPt && pt.z >= -0.04 && prevPt.z >= -0.04) {
                 const limbFade = Math.max(0, Math.min(1, (pt.z + 0.04) / 0.16));
                 const segAlpha = env * limbFade * frac * frac * 0.85;
                 if (segAlpha > 0.015) {
                   ctx.strokeStyle = `rgba(255, 228, 170, ${segAlpha.toFixed(3)})`;
                   ctx.lineWidth = 0.65 + frac * 1.45;
-                  ctx.lineCap = "round";
                   ctx.beginPath();
                   ctx.moveTo(prevPt.x, prevPt.y);
                   ctx.lineTo(pt.x, pt.y);
@@ -616,13 +870,19 @@ export const StarMapGlobe = memo(function StarMapGlobe({
         }
       }
 
-      // Draw glowing star beacons & collect hit targets
+      // Draw glowing star beacons & collect hit targets using live region telemetry
+      const regionByKey = new Map<string, GlobeRegionSummary>();
+      for (const r of activeRegionsRef.current) regionByKey.set(r.key, r);
+
       const nextPins: ScreenPin[] = [];
       const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 2.6);
-      for (const { region, coord } of anchored) {
-        const pt = projectOrtho(coord[0], coord[1], rot.lon, rot.lat, cx, cy, R, 1.01);
+      for (let i = 0; i < cachedAnchored3D.length; i++) {
+        const entry = cachedAnchored3D[i];
+        const region = regionByKey.get(entry.key);
+        if (!region) continue;
+        const pt = projectVec(entry.vec[0], entry.vec[1], entry.vec[2], basis, 1.01);
         const fw = stepFocusWeight(region.key, focusKey === region.key, dt);
-        const pin: ScreenPin = {
+        nextPins.push({
           key: region.key,
           label: region.label,
           x: pt.x,
@@ -632,11 +892,9 @@ export const StarMapGlobe = memo(function StarMapGlobe({
           online: region.online,
           inSpeed: region.inSpeed,
           outSpeed: region.outSpeed,
-        };
-        nextPins.push(pin);
+        });
 
         if (pt.z < 0) {
-          // Smoothly faded rear-hemisphere ghost marker
           const backAlpha = Math.max(0.05, 0.14 * (1 + pt.z));
           ctx.fillStyle = `rgba(240, 179, 90, ${backAlpha.toFixed(3)})`;
           ctx.beginPath();
@@ -680,32 +938,70 @@ export const StarMapGlobe = memo(function StarMapGlobe({
       const outline = outlineRef.current;
       const mod = mapModRef.current;
       if (!outline || !mod) return;
-
-      ctx.clearRect(0, 0, w, h);
+      ensureActiveGeo();
 
       const padX = 8;
       const padY = 12;
       const mw = Math.max(40, w - padX * 2);
       const mh = Math.max(40, h - padY * 2);
 
-      // Subtle map reticle lines
-      ctx.strokeStyle = "rgba(238, 233, 223, 0.05)";
-      ctx.lineWidth = 0.65;
-      for (let i = 1; i <= 3; i++) {
-        const y = padY + (mh * i) / 4;
-        ctx.beginPath();
-        ctx.moveTo(padX, y);
-        ctx.lineTo(padX + mw, y);
-        ctx.stroke();
+      // Render static 2D reticle + inactive countries to offscreen canvas once per size/region change
+      const wantBaseSig = `${Math.round(w)}x${Math.round(h)}x${dpr}:${activeGeoSig}`;
+      if (wantBaseSig !== base2DSig) {
+        if (!base2DCanvas) base2DCanvas = document.createElement("canvas");
+        base2DCanvas.width = Math.max(1, Math.round(w * dpr));
+        base2DCanvas.height = Math.max(1, Math.round(h * dpr));
+        const bctx = base2DCanvas.getContext("2d");
+        if (bctx) {
+          bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          bctx.clearRect(0, 0, w, h);
+
+          // Subtle map reticle lines
+          bctx.strokeStyle = "rgba(238, 233, 223, 0.05)";
+          bctx.lineWidth = 0.65;
+          bctx.beginPath();
+          for (let i = 1; i <= 3; i++) {
+            const y = padY + (mh * i) / 4;
+            bctx.moveTo(padX, y);
+            bctx.lineTo(padX + mw, y);
+          }
+          bctx.stroke();
+
+          // Single batched path for all inactive countries
+          bctx.beginPath();
+          for (const country of outline.countries) {
+            if (cachedActiveSet.has(country.code.toUpperCase())) continue;
+            for (const poly of country.polygons) {
+              for (const ring of poly) {
+                for (let i = 0; i < ring.length; i++) {
+                  const [px, py] = mod.project(ring[i][0], ring[i][1], mw, mh);
+                  if (i === 0) bctx.moveTo(padX + px, padY + py);
+                  else bctx.lineTo(padX + px, padY + py);
+                }
+                bctx.closePath();
+              }
+            }
+          }
+          bctx.fillStyle = "rgba(238, 233, 223, 0.03)";
+          bctx.strokeStyle = "rgba(238, 233, 223, 0.13)";
+          bctx.lineWidth = 0.6;
+          bctx.fill();
+          bctx.stroke();
+          base2DSig = wantBaseSig;
+        }
       }
 
-      const activeSet = new Set(activeRegionsRef.current.map((r) => r.key));
+      ctx.clearRect(0, 0, w, h);
+      if (base2DCanvas) {
+        ctx.drawImage(base2DCanvas, 0, 0, w, h);
+      }
+
       const focusKey = localHoverKeyRef.current || hoveredRef.current || selectedRef.current;
 
-      for (const country of outline.countries) {
+      // Draw only the few active countries per frame
+      for (const country of cachedActiveOutlineCountries) {
         const code = country.code.toUpperCase();
-        const isActive = activeSet.has(code);
-        const fw = isActive ? stepFocusWeight(code, focusKey === code, dt) : 0;
+        const fw = stepFocusWeight(code, focusKey === code, dt);
 
         ctx.beginPath();
         for (const poly of country.polygons) {
@@ -718,32 +1014,27 @@ export const StarMapGlobe = memo(function StarMapGlobe({
             ctx.closePath();
           }
         }
-        if (isActive) {
-          ctx.fillStyle = `rgba(240, 179, 90, ${(0.14 + fw * 0.15).toFixed(3)})`;
-          ctx.strokeStyle =
-            fw > 0.35
-              ? `rgba(255, 224, 166, ${(0.44 + fw * 0.28).toFixed(3)})`
-              : `rgba(240, 179, 90, ${(0.44 + fw * 0.26).toFixed(3)})`;
-          ctx.lineWidth = 0.75 + fw * 0.25;
-          ctx.fill();
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = "rgba(238, 233, 223, 0.03)";
-          ctx.strokeStyle = "rgba(238, 233, 223, 0.13)";
-          ctx.lineWidth = 0.6;
-          ctx.fill();
-          ctx.stroke();
-        }
+        ctx.fillStyle = `rgba(240, 179, 90, ${(0.14 + fw * 0.15).toFixed(3)})`;
+        ctx.strokeStyle =
+          fw > 0.35
+            ? `rgba(255, 224, 166, ${(0.44 + fw * 0.28).toFixed(3)})`
+            : `rgba(240, 179, 90, ${(0.44 + fw * 0.26).toFixed(3)})`;
+        ctx.lineWidth = 0.75 + fw * 0.25;
+        ctx.fill();
+        ctx.stroke();
       }
 
-      const anchored = activeRegionsRef.current
-        .map((r) => {
-          const coord = resolveAnchor(r.key);
-          if (!coord) return null;
-          const [px, py] = mod.project(coord[0], coord[1], mw, mh);
-          return { region: r, x: padX + px, y: padY + py };
-        })
-        .filter((x): x is { region: GlobeRegionSummary; x: number; y: number } => x != null);
+      const regionByKey = new Map<string, GlobeRegionSummary>();
+      for (const r of activeRegionsRef.current) regionByKey.set(r.key, r);
+
+      const anchored: { region: GlobeRegionSummary; x: number; y: number }[] = [];
+      for (let i = 0; i < cachedAnchored3D.length; i++) {
+        const entry = cachedAnchored3D[i];
+        const region = regionByKey.get(entry.key);
+        if (!region) continue;
+        const [px, py] = mod.project(entry.coord[0], entry.coord[1], mw, mh);
+        anchored.push({ region, x: padX + px, y: padY + py });
+      }
 
       if (regionMap.arcs && anchored.length >= 2) {
         const hub = anchored[0];

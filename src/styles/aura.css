@@ -338,18 +338,20 @@ button {
   flex: 1;
   display: flex;
   flex-direction: column;
-  will-change: transform, opacity;
 }
 
 .cw-page-stage.is-dir-deep {
+  will-change: transform, opacity;
   animation: cw-enter-deep 0.44s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .cw-page-stage.is-dir-back {
+  will-change: transform, opacity;
   animation: cw-enter-back 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .cw-page-stage.is-dir-peer {
+  will-change: transform, opacity;
   animation: cw-enter-peer 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -1156,6 +1158,7 @@ button {
 .cw-hero {
   position: relative;
   padding: 36px 0 18px;
+  contain: layout style;
 }
 
 .cw-hero-inner {
@@ -1403,6 +1406,7 @@ button {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  contain: layout style;
 }
 
 .cw-m-col + .cw-m-col {
@@ -1478,6 +1482,7 @@ button {
   display: block;
   margin-top: 3px;
   overflow: visible;
+  contain: layout style size;
 }
 
 /* Constellation Region Filter Row */
@@ -2009,6 +2014,7 @@ button {
   background: var(--surface);
   box-shadow: inset 0 1px 0 rgba(238, 233, 223, 0.06);
   overflow: hidden;
+  contain: layout style;
   cursor: pointer;
   outline: none;
   animation: cw-card-settle 0.48s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--card-i, 0) * 38ms) both;
@@ -2158,6 +2164,7 @@ button {
   flex-direction: column;
   gap: 5px;
   min-width: 0;
+  contain: layout style;
 }
 
 .aura-m-head {
@@ -2201,6 +2208,7 @@ button {
   background: rgba(238, 233, 223, 0.085);
   box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.045);
   overflow: visible;
+  contain: layout style;
 }
 
 .aura-fluid-track.is-meter {
@@ -2240,13 +2248,25 @@ button {
 }
 
 .aura-fluid-fill {
-  position: relative;
-  height: 100%;
-  min-width: 0;
+  position: absolute;
+  inset: 0;
   border-radius: 99px;
-  will-change: width;
+  transform-origin: left center;
   transition: background 0.35s ease, box-shadow 0.35s ease, color 0.35s ease;
 }
+
+.aura-fluid-tip-rail {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.aura-fluid-tip-rail.is-gold { color: var(--gold); }
+.aura-fluid-tip-rail.is-ice { color: var(--ice); }
+.aura-fluid-tip-rail.is-nebula { color: var(--nebula); }
+.aura-fluid-tip-rail.is-warn { color: var(--ember); }
+.aura-fluid-tip-rail.is-bad { color: var(--signal); }
 
 .aura-fluid-tip {
   position: absolute;
@@ -2260,7 +2280,6 @@ button {
     0 0 5px currentColor,
     0 0 10px currentColor;
   pointer-events: none;
-  z-index: 2;
 }
 
 .aura-fluid-fill.is-gold {
@@ -2307,6 +2326,7 @@ button {
   font-family: var(--font-mono);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
+  contain: layout style;
 }
 
 .aura-net-speeds {
@@ -2427,6 +2447,7 @@ button {
   display: block;
   overflow: visible;
   flex-shrink: 0;
+  contain: layout style size;
   color: rgba(238, 233, 223, 0.48);
   transition: color 0.26s ease, filter 0.26s ease;
 }
@@ -2612,6 +2633,7 @@ button {
   flex-direction: column;
   gap: 16px;
   overflow: hidden;
+  contain: layout style;
 }
 
 .aura-page-head::before,
@@ -3950,6 +3972,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  contain: layout style;
   cursor: pointer;
   transition: border-color 0.22s ease, background 0.22s ease, transform 0.22s ease;
 }
