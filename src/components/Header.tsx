@@ -411,10 +411,8 @@ export const Header = memo(function Header({
   const progressRef = useRef<HTMLSpanElement | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const navSliderRef = useRef<HTMLSpanElement | null>(null);
-  const prevSliderRef = useRef<{ left: number; width: number } | null>(null);
-  const navAnimRef = useRef<Animation | null>(null);
+  const hasPlacedSliderRef = useRef(false);
   const navRouteKey = `${route.page}:${route.layout === "standalone" ? "1" : "0"}`;
-  const prevNavRouteRef = useRef<string>(navRouteKey);
 
   // Subtle 1px golden scroll progress rail at header bottom (pure GPU scaleX)
   useEffect(() => {
@@ -447,83 +445,55 @@ export const Header = memo(function Header({
     const slider = navSliderRef.current;
     if (!nav || !slider) return;
 
+    const BASE_WIDTH = 48;
     const toTransform = (pos: { left: number; width: number }) =>
-      `translate3d(${pos.left.toFixed(1)}px, 0, 0) scaleX(${Math.max(1, pos.width).toFixed(1)})`;
+      `translate3d(${pos.left.toFixed(1)}px, 0, 0) scaleX(${(Math.max(12, pos.width) / BASE_WIDTH).toFixed(4)})`;
 
-    const apply = (pos: { left: number; width: number }) => {
+    const applyInstant = (pos: { left: number; width: number }) => {
+      slider.style.transition = "none";
       slider.style.transform = toTransform(pos);
       slider.style.opacity = "1";
+      void slider.offsetWidth;
+      slider.style.transition = "";
     };
 
-    const measure = () => {
-      const activeEl = nav.querySelector<HTMLElement>(".aura-nav-link.is-active");
-      if (!activeEl) return null;
-      return {
-        left: activeEl.offsetLeft + 10,
-        width: Math.max(12, activeEl.offsetWidth - 20),
-      };
-    };
-
-    const next = measure();
-    const routeChanged = prevNavRouteRef.current !== navRouteKey;
-    prevNavRouteRef.current = navRouteKey;
-
-    if (!next) {
-      navAnimRef.current?.cancel();
-      navAnimRef.current = null;
+    const activeEl = nav.querySelector<HTMLElement>(".aura-nav-link.is-active");
+    if (!activeEl) {
       slider.style.opacity = "0";
-      prevSliderRef.current = null;
+      hasPlacedSliderRef.current = false;
       return;
     }
 
+    const next = {
+      left: activeEl.offsetLeft + 10,
+      width: Math.max(12, activeEl.offsetWidth - 20),
+    };
+
     const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
-    const prev = prevSliderRef.current;
-
-    if (routeChanged && prev && !reduced) {
-      let from = prev;
-      if (navAnimRef.current) {
-        const navRect = nav.getBoundingClientRect();
-        const sRect = slider.getBoundingClientRect();
-        from = {
-          left: sRect.left - navRect.left + nav.scrollLeft,
-          width: Math.max(12, sRect.width),
-        };
-        navAnimRef.current.cancel();
-        navAnimRef.current = null;
-      }
-      prevSliderRef.current = next;
-      if (Math.abs(from.left - next.left) > 0.5 || Math.abs(from.width - next.width) > 0.5) {
-        // Keep inline transform anchored at `from` while pure-GPU WAAPI runs (zero pre-jump & zero width/layout desync)
-        apply(from);
-        const anim = slider.animate(
-          [{ transform: toTransform(from) }, { transform: toTransform(next) }],
-          { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" },
-        );
-        navAnimRef.current = anim;
-        anim.onfinish = () => {
-          if (navAnimRef.current === anim) {
-            navAnimRef.current = null;
-            apply(next);
-            anim.cancel();
-          }
-        };
-        anim.oncancel = () => {
-          if (navAnimRef.current === anim) navAnimRef.current = null;
-        };
-      } else {
-        apply(next);
-      }
-    } else if (!navAnimRef.current) {
-      apply(next);
-      prevSliderRef.current = next;
+    if (!hasPlacedSliderRef.current || reduced) {
+      applyInstant(next);
+      hasPlacedSliderRef.current = true;
+    } else {
+      // Pure native CSS transition on GPU transform only: zero WAAPI onfinish/cancel rewind on iOS Safari
+      slider.style.transform = toTransform(next);
+      slider.style.opacity = "1";
     }
+  }, [navRouteKey, config.navigation.items.length]);
 
+  useEffect(() => {
     const syncStatic = () => {
-      if (navAnimRef.current) return;
-      const cur = measure();
-      if (!cur) return;
-      apply(cur);
-      prevSliderRef.current = cur;
+      const nav = navRef.current;
+      const slider = navSliderRef.current;
+      if (!nav || !slider) return;
+      const activeEl = nav.querySelector<HTMLElement>(".aura-nav-link.is-active");
+      if (!activeEl) return;
+      const left = activeEl.offsetLeft + 10;
+      const width = Math.max(12, activeEl.offsetWidth - 20);
+      slider.style.transition = "none";
+      slider.style.transform = `translate3d(${left.toFixed(1)}px, 0, 0) scaleX(${(width / 48).toFixed(4)})`;
+      slider.style.opacity = "1";
+      void slider.offsetWidth;
+      slider.style.transition = "";
     };
 
     window.addEventListener("resize", syncStatic);
@@ -534,13 +504,6 @@ export const Header = memo(function Header({
     return () => {
       alive = false;
       window.removeEventListener("resize", syncStatic);
-    };
-  }, [navRouteKey, config.navigation.items.length]);
-
-  useEffect(() => {
-    return () => {
-      navAnimRef.current?.cancel();
-      navAnimRef.current = null;
     };
   }, []);
 

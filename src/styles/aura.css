@@ -799,16 +799,18 @@ button {
   position: absolute;
   left: 0;
   bottom: -10px;
-  width: 1px;
+  width: 48px;
   height: 1.5px;
   border-radius: 99px;
   background: linear-gradient(90deg, rgba(240, 179, 90, 0.4), var(--gold), var(--ember));
-  box-shadow: 0 0 10px rgba(240, 179, 90, 0.55);
+  box-shadow: 0 0 8px rgba(240, 179, 90, 0.55);
   transform-origin: left center;
   opacity: 0;
   pointer-events: none;
   will-change: transform;
-  transition: opacity 0.2s ease;
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
 }
 
 .aura-nav-link {
@@ -820,11 +822,14 @@ button {
   border-radius: 6px;
   transition: color 0.18s ease, background 0.18s ease;
   white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.aura-nav-link:hover {
-  color: var(--text);
-  background: rgba(238, 233, 223, 0.05);
+@media (hover: hover) and (pointer: fine) {
+  .aura-nav-link:hover {
+    color: var(--text);
+    background: rgba(238, 233, 223, 0.05);
+  }
 }
 
 .aura-nav-link.is-active {
