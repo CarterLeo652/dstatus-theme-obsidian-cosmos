@@ -9,7 +9,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FluidCollapse, FluidHeightBox } from "../components/FluidHeightBox";
 import { InteractiveChart } from "../components/InteractiveChart";
 import { RegionFlag } from "../components/RegionFlag";
@@ -411,6 +411,9 @@ export function NetworkQualityPage() {
   const [compareSids, setCompareSids] = useState<string[]>([]);
   const [hoveredFleetIdx, setHoveredFleetIdx] = useState<number | null>(null);
   const matrixRef = useRef<HTMLDivElement | null>(null);
+  const fleetBarsRef = useRef<HTMLDivElement | null>(null);
+  const prevFleetSigRef = useRef<string>("");
+  const prevColLeftRef = useRef<Map<string, number>>(new Map());
   const lastDataRef = useRef<typeof res.data>(null);
   const lastCompareRef = useRef<{ sids: string[]; range: NetworkQualityRange; endAt: number } | null>(null);
 
@@ -569,6 +572,121 @@ export function NetworkQualityPage() {
     enterY: 8,
   });
 
+  // Horizontal GPU FLIP when expanding/collapsing ISP sub-columns or switching groupBy mode
+  const colOrderKey = displayColumns.map((c) => `${c.kind}-${c.id}`).join(",");
+  useLayoutEffect(() => {
+    const matrix = matrixRef.current;
+    if (!matrix) {
+      prevColLeftRef.current.clear();
+      return;
+    }
+
+    const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+    const matrixLeft = matrix.getBoundingClientRect().left;
+    const headCells = Array.from(
+      matrix.querySelectorAll<HTMLElement>(".aura-nq-head [data-col-key]"),
+    );
+
+    const nextLeft = new Map<string, number>();
+    for (const el of headCells) {
+      const key = el.dataset.colKey;
+      if (!key) continue;
+      nextLeft.set(key, el.getBoundingClientRect().left - matrixLeft);
+    }
+
+    const prevLeft = prevColLeftRef.current;
+    if (prevLeft.size > 0 && !reduced) {
+      let enterIdx = 0;
+      for (const el of headCells) {
+        const key = el.dataset.colKey;
+        if (!key) continue;
+        const curX = nextLeft.get(key);
+        if (curX == null) continue;
+        const oldX = prevLeft.get(key);
+        const colEls = Array.from(
+          matrix.querySelectorAll<HTMLElement>(`[data-col-key="${CSS.escape(key)}"]`),
+        );
+
+        if (oldX != null) {
+          const dx = oldX - curX;
+          if (Math.abs(dx) > 1.5) {
+            for (const cell of colEls) {
+              cell.animate(
+                [
+                  { transform: `translate3d(${dx.toFixed(1)}px, 0, 0)` },
+                  { transform: "translate3d(0, 0, 0)" },
+                ],
+                {
+                  duration: 380,
+                  easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+                },
+              );
+            }
+          }
+        } else {
+          const delay = Math.min(enterIdx, 6) * 38;
+          enterIdx++;
+          for (const cell of colEls) {
+            cell.animate(
+              [
+                {
+                  opacity: 0,
+                  transform: "translate3d(-16px, 0, 0) scaleX(0.92)",
+                  transformOrigin: "left center",
+                },
+                {
+                  opacity: 1,
+                  transform: "translate3d(0, 0, 0) scaleX(1)",
+                  transformOrigin: "left center",
+                },
+              ],
+              {
+                duration: 360,
+                delay,
+                easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+                fill: "backwards",
+              },
+            );
+          }
+        }
+      }
+    }
+
+    prevColLeftRef.current = nextLeft;
+  }, [colOrderKey]);
+
+  // Data-keyed left-to-right wave cascade on the 24-segment fleet health strip
+  const fleetSig = data?.fleetTrend?.length
+    ? `${data.startAt}:${data.endAt}:${data.fleetTrend.map((b) => b.state).join(",")}`
+    : "";
+  useLayoutEffect(() => {
+    const wrap = fleetBarsRef.current;
+    if (!wrap || !fleetSig) return;
+    const prev = prevFleetSigRef.current;
+    prevFleetSigRef.current = fleetSig;
+    if (!prev || prev === fleetSig) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+
+    const bars = Array.from(wrap.children) as HTMLElement[];
+    const n = bars.length;
+    const spread = Math.min(180, n * 7);
+    for (let i = 0; i < n; i++) {
+      const delay = n > 1 ? (i / (n - 1)) * spread : 0;
+      bars[i].animate(
+        [
+          { opacity: 0.2, transform: "scaleY(0.25)", transformOrigin: "center bottom" },
+          { opacity: 1, transform: "scaleY(1)", transformOrigin: "center bottom" },
+        ],
+        {
+          duration: 340,
+          delay,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          fill: "backwards",
+        },
+      );
+    }
+  }, [fleetSig]);
+
   return (
     <main className="aura-main">
       <div className="aura-beam-shell">
@@ -619,7 +737,7 @@ export function NetworkQualityPage() {
                 className="aura-nq-fleet-bars-wrap"
                 onPointerLeave={() => setHoveredFleetIdx(null)}
               >
-                <div className="aura-nq-fleet-bars" role="img" aria-label="全网 24 段健康走势">
+                <div ref={fleetBarsRef} className="aura-nq-fleet-bars" role="img" aria-label="全网 24 段健康走势">
                   {data.fleetTrend.map((b, idx) => {
                     const cls =
                       b.state === "ok"
@@ -836,6 +954,7 @@ export function NetworkQualityPage() {
                 return (
                   <div
                     key={`${col.kind}-${col.id}`}
+                    data-col-key={`${col.kind}-${col.id}`}
                     className={`aura-nq-cell aura-nq-col-head ${isSub ? "is-subcol" : ""} ${col.expanded ? "is-expanded" : ""}`}
                   >
                     <button
@@ -937,6 +1056,7 @@ export function NetworkQualityPage() {
                       return (
                         <div
                           key={`${col.kind}-${col.id}`}
+                          data-col-key={`${col.kind}-${col.id}`}
                           className={`aura-nq-cell ${isSub ? "is-subcol" : ""} tone-${pingTone(r?.latencyMs, r?.latencySeverity)}`}
                         >
                           <SmoothValue

@@ -503,26 +503,28 @@ export const NodeGrid = memo(function NodeGrid({
 
                   {showNetwork && (
                     <td className="aura-td-mono">
-                      {netMode === "isp" && net?.isps?.length ? (
-                        net.isps.map((isp, idx) => (
-                          <span key={isp.code}>
-                            {idx > 0 && <span className="tone-muted"> / </span>}
-                            <SmoothValue
-                              value={isp.latencyMs}
-                              format={(v) => fm.latency(Math.max(0, v)).text}
-                              epsilon={0.08}
-                              className={`tone-${pingTone(isp.latencyMs, isp.latencySeverity)}`}
-                            />
-                          </span>
-                        ))
-                      ) : (
-                        <SmoothValue
-                          value={net?.latencyMs}
-                          format={(v) => fm.latency(Math.max(0, v)).text}
-                          epsilon={0.08}
-                          className={`tone-${pingTone(net?.latencyMs, net?.latencySeverity)}`}
-                        />
-                      )}
+                      <span key={netMode} className="cw-foot-swap" style={{ display: "inline-block" }}>
+                        {netMode === "isp" && net?.isps?.length ? (
+                          net.isps.map((isp, idx) => (
+                            <span key={isp.code}>
+                              {idx > 0 && <span className="tone-muted"> / </span>}
+                              <SmoothValue
+                                value={isp.latencyMs}
+                                format={(v) => fm.latency(Math.max(0, v)).text}
+                                epsilon={0.08}
+                                className={`tone-${pingTone(isp.latencyMs, isp.latencySeverity)}`}
+                              />
+                            </span>
+                          ))
+                        ) : (
+                          <SmoothValue
+                            value={net?.latencyMs}
+                            format={(v) => fm.latency(Math.max(0, v)).text}
+                            epsilon={0.08}
+                            className={`tone-${pingTone(net?.latencyMs, net?.latencySeverity)}`}
+                          />
+                        )}
+                      </span>
                     </td>
                   )}
 

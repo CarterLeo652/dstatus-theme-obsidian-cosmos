@@ -1,5 +1,5 @@
 import { Activity, AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, RotateCcw } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FluidHeightBox } from "../components/FluidHeightBox";
 import { InteractiveChart } from "../components/InteractiveChart";
 import { SlidingPillGroup } from "../components/SlidingPillGroup";
@@ -45,7 +45,39 @@ function UptimeBarStrip({
   ariaLabel?: string;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const barsRef = useRef<HTMLDivElement | null>(null);
   const bars = history.slice(-90);
+  const dataSig = `${bars.length}:${bars[0]?.startAt ?? 0}:${bars[bars.length - 1]?.startAt ?? 0}`;
+  const prevSigRef = useRef<string>(dataSig);
+
+  // Trigger a crisp left-to-right wave cascade the exact moment new range bars arrive
+  useLayoutEffect(() => {
+    const wrap = barsRef.current;
+    const prev = prevSigRef.current;
+    prevSigRef.current = dataSig;
+    if (!wrap || prev === dataSig) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+
+    const items = Array.from(wrap.children) as HTMLElement[];
+    const n = items.length;
+    const spreadMs = Math.min(200, n * 6);
+    for (let i = 0; i < n; i++) {
+      const delay = n > 1 ? (i / (n - 1)) * spreadMs : 0;
+      items[i].animate(
+        [
+          { opacity: 0.14, transform: "scaleY(0.18)", transformOrigin: "center bottom" },
+          { opacity: 1, transform: "scaleY(1)", transformOrigin: "center bottom" },
+        ],
+        {
+          duration: 380,
+          delay,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          fill: "backwards",
+        },
+      );
+    }
+  }, [dataSig]);
+
   const hovered = hoverIdx != null ? bars[hoverIdx] : null;
   const pct = hoverIdx != null && bars.length > 0 ? ((hoverIdx + 0.5) / bars.length) * 100 : 0;
   const alignCls = pct > 76 ? "is-right" : pct < 24 ? "is-left" : "";
@@ -55,7 +87,7 @@ function UptimeBarStrip({
       className="uptime-bars-wrap"
       onPointerLeave={() => setHoverIdx(null)}
     >
-      <div key={range} className="uptime-bars cw-bars-swap" aria-label={ariaLabel}>
+      <div ref={barsRef} className="uptime-bars" aria-label={ariaLabel}>
         {bars.map((b, i) => (
           <span
             key={i}

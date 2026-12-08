@@ -441,17 +441,6 @@ button {
   animation: cw-chip-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes cw-subcol-in {
-  from {
-    opacity: 0;
-    transform: translateX(-6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
 /* Scroll-Triggered Entrance Choreography for Below-the-Fold Cards & Panels */
 
 [data-reveal="wait"] {
@@ -623,22 +612,6 @@ button {
 .cw-bar-tip-sep {
   color: var(--text-muted);
   opacity: 0.6;
-}
-
-@keyframes cw-bars-swap {
-  from {
-    opacity: 0.35;
-    transform: scaleY(0.86);
-  }
-  to {
-    opacity: 1;
-    transform: scaleY(1);
-  }
-}
-
-.cw-bars-swap {
-  transform-origin: center bottom;
-  animation: cw-bars-swap 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .aura-main {
@@ -3520,7 +3493,6 @@ button {
 .aura-nq-cell.is-subcol {
   background: rgba(240, 179, 90, 0.028);
   border-left: 1px dashed rgba(240, 179, 90, 0.14);
-  animation: cw-subcol-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .aura-nq-head .aura-nq-cell.is-subcol {
@@ -4336,7 +4308,6 @@ button {
   .cw-chip-pop,
   .cw-pill-thumb,
   .cw-bar-tip,
-  .cw-bars-swap,
   .cw-collapse,
   .aura-card,
   .aura-popover,

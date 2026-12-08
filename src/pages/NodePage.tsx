@@ -12,7 +12,7 @@ import {
   Tv,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FluidCollapse, FluidHeightBox } from "../components/FluidHeightBox";
 import { InteractiveChart } from "../components/InteractiveChart";
 import { RegionFlag } from "../components/RegionFlag";
@@ -153,11 +153,14 @@ export function NodePage({ sid }: NodePageProps) {
   const [netMetric, setNetMetric] = useState<"latency" | "loss">("latency");
   const [selectedTargetIds, setSelectedTargetIds] = useState<string[]>([]);
   const [trafficGran, setTrafficGran] = useState<TrafficGranularity>("day");
+  const [hoveredTrafficIdx, setHoveredTrafficIdx] = useState<number | null>(null);
   const [streamTab, setStreamTab] = useState<StreamTab>("popular");
   const [streamSearch, setStreamSearch] = useState("");
   const mainRef = useRef<HTMLElement | null>(null);
   const streamGridRef = useRef<HTMLDivElement | null>(null);
   const netTargetsRef = useRef<HTMLDivElement | null>(null);
+  const trafficBarsRef = useRef<HTMLDivElement | null>(null);
+  const prevTrafficSigRef = useRef<string>("");
 
   useEffect(() => {
     setSelectedTargetIds([]);
@@ -427,6 +430,36 @@ export function NodePage({ sid }: NodePageProps) {
     enterScale: 0.94,
     enterY: 4,
   });
+
+  const trafficSig = trafficBuckets.length
+    ? `${sid}:${trafficBuckets.length}:${trafficBuckets[0].startAt}:${trafficBuckets[trafficBuckets.length - 1].startAt}`
+    : "";
+  useLayoutEffect(() => {
+    const wrap = trafficBarsRef.current;
+    const prev = prevTrafficSigRef.current;
+    prevTrafficSigRef.current = trafficSig;
+    if (!wrap || !prev || prev === trafficSig || !prev.startsWith(`${sid}:`)) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+
+    const bars = Array.from(wrap.querySelectorAll<HTMLElement>(".cw-thist-bar"));
+    const n = bars.length;
+    const spread = Math.min(180, n * 7);
+    for (let i = 0; i < n; i++) {
+      const delay = n > 1 ? (i / (n - 1)) * spread : 0;
+      bars[i].animate(
+        [
+          { opacity: 0.16, transform: "scaleY(0.18)", transformOrigin: "center bottom" },
+          { opacity: 1, transform: "scaleY(1)", transformOrigin: "center bottom" },
+        ],
+        {
+          duration: 360,
+          delay,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          fill: "backwards",
+        },
+      );
+    }
+  }, [trafficSig, sid]);
 
   if (!node && viewRes.phase === "loading") {
     return (
@@ -1504,28 +1537,55 @@ export function NodePage({ sid }: NodePageProps) {
                   ))}
                 </SlidingPillGroup>
               </div>
-              <div className="cw-thist-bars">
-                {trafficBuckets.map((b, idx) => {
-                  const inV = b.in ?? 0;
-                  const outV = b.out ?? 0;
-                  const total = inV + outV;
-                  const hPct =
-                    b.state === "no-data" ? 6 : Math.max(8, Math.round((total / maxBucketTotal) * 100));
-                  const inShare = total > 0 ? Math.round((inV / total) * 100) : 50;
-                  const tip = `${fm.dateTime(b.startAt, trafficGran === "hour" ? "time" : "date", b.timeZone ?? undefined).text} · ↓${fm.bytes(b.in).text} / ↑${fm.bytes(b.out).text}`;
+              <div
+                className="uptime-bars-wrap"
+                onPointerLeave={() => setHoveredTrafficIdx(null)}
+              >
+                <div ref={trafficBarsRef} className="cw-thist-bars">
+                  {trafficBuckets.map((b, idx) => {
+                    const inV = b.in ?? 0;
+                    const outV = b.out ?? 0;
+                    const total = inV + outV;
+                    const hPct =
+                      b.state === "no-data" ? 6 : Math.max(8, Math.round((total / maxBucketTotal) * 100));
+                    const inShare = total > 0 ? Math.round((inV / total) * 100) : 50;
+                    return (
+                      <div
+                        key={idx}
+                        className={`cw-thist-col ${b.current ? "is-cur" : ""} ${hoveredTrafficIdx === idx ? "is-hovered" : ""}`}
+                        onPointerEnter={() => setHoveredTrafficIdx(idx)}
+                      >
+                        <div className="cw-thist-bar" style={{ height: `${hPct}%` }}>
+                          <span className="cw-thist-out" style={{ height: `${100 - inShare}%` }} />
+                          <span className="cw-thist-in" style={{ height: `${inShare}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                {hoveredTrafficIdx != null && trafficBuckets[hoveredTrafficIdx] && (() => {
+                  const b = trafficBuckets[hoveredTrafficIdx];
+                  const pct = ((hoveredTrafficIdx + 0.5) / trafficBuckets.length) * 100;
+                  const alignCls = pct > 72 ? "is-right" : pct < 28 ? "is-left" : "";
                   return (
                     <div
-                      key={idx}
-                      className={`cw-thist-col ${b.current ? "is-cur" : ""}`}
-                      title={tip}
+                      className={`cw-bar-tip ${alignCls}`}
+                      style={
+                        alignCls === "is-right"
+                          ? { right: `${Math.max(0, 100 - pct).toFixed(2)}%` }
+                          : { left: `${pct.toFixed(2)}%` }
+                      }
                     >
-                      <div className="cw-thist-bar" style={{ height: `${hPct}%` }}>
-                        <span className="cw-thist-out" style={{ height: `${100 - inShare}%` }} />
-                        <span className="cw-thist-in" style={{ height: `${inShare}%` }} />
-                      </div>
+                      <span className="tone-muted">
+                        {fm.dateTime(b.startAt, trafficGran === "hour" ? "time" : "date", b.timeZone ?? undefined).text}
+                      </span>
+                      <span className="cw-bar-tip-sep">·</span>
+                      <span className="tone-gold">↓ {fm.bytes(b.in).text}</span>
+                      <span className="cw-bar-tip-sep">/</span>
+                      <span className="tone-ice">↑ {fm.bytes(b.out).text}</span>
                     </div>
                   );
-                })}
+                })()}
               </div>
               <div className="cw-thist-axis">
                 <span>
