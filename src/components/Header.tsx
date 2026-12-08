@@ -447,9 +447,11 @@ export const Header = memo(function Header({
     const slider = navSliderRef.current;
     if (!nav || !slider) return;
 
+    const toTransform = (pos: { left: number; width: number }) =>
+      `translate3d(${pos.left.toFixed(1)}px, 0, 0) scaleX(${Math.max(1, pos.width).toFixed(1)})`;
+
     const apply = (pos: { left: number; width: number }) => {
-      slider.style.transform = `translate3d(${pos.left}px, 0, 0)`;
-      slider.style.width = `${pos.width}px`;
+      slider.style.transform = toTransform(pos);
       slider.style.opacity = "1";
     };
 
@@ -482,27 +484,34 @@ export const Header = memo(function Header({
       if (navAnimRef.current) {
         const navRect = nav.getBoundingClientRect();
         const sRect = slider.getBoundingClientRect();
-        from = { left: sRect.left - navRect.left, width: sRect.width };
+        from = {
+          left: sRect.left - navRect.left + nav.scrollLeft,
+          width: Math.max(12, sRect.width),
+        };
         navAnimRef.current.cancel();
         navAnimRef.current = null;
       }
-      apply(next);
       prevSliderRef.current = next;
       if (Math.abs(from.left - next.left) > 0.5 || Math.abs(from.width - next.width) > 0.5) {
+        // Keep inline transform anchored at `from` while pure-GPU WAAPI runs (zero pre-jump & zero width/layout desync)
+        apply(from);
         const anim = slider.animate(
-          [
-            { transform: `translate3d(${from.left.toFixed(1)}px, 0, 0)`, width: `${from.width.toFixed(1)}px` },
-            { transform: `translate3d(${next.left.toFixed(1)}px, 0, 0)`, width: `${next.width.toFixed(1)}px` },
-          ],
-          { duration: 340, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+          [{ transform: toTransform(from) }, { transform: toTransform(next) }],
+          { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" },
         );
         navAnimRef.current = anim;
         anim.onfinish = () => {
-          if (navAnimRef.current === anim) navAnimRef.current = null;
+          if (navAnimRef.current === anim) {
+            navAnimRef.current = null;
+            apply(next);
+            anim.cancel();
+          }
         };
         anim.oncancel = () => {
           if (navAnimRef.current === anim) navAnimRef.current = null;
         };
+      } else {
+        apply(next);
       }
     } else if (!navAnimRef.current) {
       apply(next);

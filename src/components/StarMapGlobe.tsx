@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import type { MapCoordinate, MapOutline, NodeView, ThemeConfig } from "../dstatus-theme";
+import type { LazyModules, MapCoordinate, MapOutline, NodeView, ThemeConfig } from "../dstatus-theme";
 import { getDs } from "../sdk";
 import { getNodeRegion } from "../utils/metrics";
 import { SmoothValue } from "./SmoothTelemetry";
@@ -266,6 +266,11 @@ interface ScreenPin {
   outSpeed: number;
 }
 
+// Module-level cache so returning to HomePage never re-fetches or re-compiles 199 country polygons
+let cachedMapMod: LazyModules["map"] | null = null;
+let cachedOutline: MapOutline | null = null;
+let cachedCompiledOutline: CompiledCountry[] | null = null;
+
 export const StarMapGlobe = memo(function StarMapGlobe({
   nodes,
   regionMap,
@@ -277,9 +282,9 @@ export const StarMapGlobe = memo(function StarMapGlobe({
   const fm = ds.format;
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const mapModRef = useRef<Awaited<ReturnType<typeof ds.load<"map">>> | null>(null);
-  const outlineRef = useRef<MapOutline | null>(null);
-  const compiledRef = useRef<CompiledCountry[] | null>(null);
+  const mapModRef = useRef<Awaited<ReturnType<typeof ds.load<"map">>> | null>(cachedMapMod);
+  const outlineRef = useRef<MapOutline | null>(cachedOutline);
+  const compiledRef = useRef<CompiledCountry[] | null>(cachedCompiledOutline);
   const pinsRef = useRef<ScreenPin[]>([]);
   const [tipPin, setTipPin] = useState<ScreenPin | null>(null);
 
@@ -334,17 +339,26 @@ export const StarMapGlobe = memo(function StarMapGlobe({
     initialized: false,
   });
 
-  // Load SDK lazy map outline once & precompile 3D unit vectors
+  // Load SDK lazy map outline once & precompile 3D unit vectors (reused across HomePage remounts)
   useEffect(() => {
+    if (cachedMapMod && cachedOutline && cachedCompiledOutline) {
+      mapModRef.current = cachedMapMod;
+      outlineRef.current = cachedOutline;
+      compiledRef.current = cachedCompiledOutline;
+      return;
+    }
     let alive = true;
     ds.load("map")
       .then(async (mod) => {
+        cachedMapMod = mod;
         if (!alive) return;
         mapModRef.current = mod;
         const outline = await mod.outline();
+        cachedOutline = outline;
+        cachedCompiledOutline = compileOutline(outline);
         if (!alive) return;
         outlineRef.current = outline;
-        compiledRef.current = compileOutline(outline);
+        compiledRef.current = cachedCompiledOutline;
       })
       .catch(() => {
         // Sphere, graticule, beacons, and arcs still render cleanly even if outline fails

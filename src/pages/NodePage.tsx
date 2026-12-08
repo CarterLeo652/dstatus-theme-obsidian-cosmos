@@ -19,12 +19,12 @@ import { RegionFlag } from "../components/RegionFlag";
 import { SlidingPillGroup } from "../components/SlidingPillGroup";
 import { SmoothBar, SmoothValue } from "../components/SmoothTelemetry";
 import { useFlipGrid } from "../utils/flipGrid";
-import { useScrollReveal } from "../utils/scrollReveal";
 import type {
   HistoryRange,
   IpRiskLevel,
   IpSignal,
   NetworkQualityRange,
+  NodeDetailValue,
   NodeNetworkSummary,
   NodeNetworkTargetValue,
   PlatformView,
@@ -32,6 +32,9 @@ import type {
 } from "../dstatus-theme";
 import { getDs, useResource, useStore } from "../sdk";
 import { getNodeRegion, loadTone, pingTone } from "../utils/metrics";
+
+// Module-level stale-while-revalidate cache so revisiting a node never jumps height when detail arrives
+const cachedNodeDetails = new Map<string, NodeDetailValue>();
 
 interface NodePageProps {
   sid: string;
@@ -166,8 +169,6 @@ export function NodePage({ sid }: NodePageProps) {
     setSelectedTargetIds([]);
   }, [sid]);
 
-  useScrollReveal(mainRef, ".aura-panel", sid);
-
   const handle = useMemo(() => ds.node(sid), [ds, sid]);
   const viewRes = useResource(handle.view);
   const detailRes = useResource(handle.detail);
@@ -239,8 +240,15 @@ export function NodePage({ sid }: NodePageProps) {
     lastNetHistRef.current = { sid, data: netHistRes.data };
   }
 
-  const node = detailRes.data?.view ?? viewRes.data;
-  const detail = detailRes.data;
+  if (detailRes.availability === "ok" && detailRes.data) {
+    cachedNodeDetails.set(sid, detailRes.data);
+  }
+  const detail =
+    detailRes.data ??
+    (detailRes.phase === "loading" && detailRes.availability === "ok"
+      ? (cachedNodeDetails.get(sid) ?? null)
+      : null);
+  const node = detail?.view ?? viewRes.data;
   const net = netRes.data;
   const canShowNetHist =
     showNetTab &&
@@ -767,67 +775,6 @@ export function NodePage({ sid }: NodePageProps) {
                 </div>
               </div>
             )}
-            {hasSensors && (
-              <div className="aura-kv-item">
-                <div className="aura-kv-k">传感器温度 / 风扇</div>
-                <div className="aura-kv-v">
-                  {temp ? (
-                    <SmoothValue
-                      value={temp.valueC}
-                      format={(v) => fm.temperature(v).text}
-                      epsilon={0.04}
-                      resetKey={sid}
-                    />
-                  ) : (
-                    "—"
-                  )}
-                  {fan ? (
-                    <>
-                      {" · "}
-                      <SmoothValue
-                        value={fan.rpm}
-                        format={(v) => fm.rpm(Math.max(0, Math.round(v))).text}
-                        epsilon={0.5}
-                        resetKey={sid}
-                      />
-                    </>
-                  ) : null}
-                </div>
-              </div>
-            )}
-            {hasDiskIo && diskIo && (
-              <div className="aura-kv-item">
-                <div className="aura-kv-k">磁盘 I/O</div>
-                <div className="aura-kv-v">
-                  <SmoothValue
-                    value={diskIo.readSpeed}
-                    format={(v) => fm.speed(Math.max(0, v)).text}
-                    prefix="R "
-                    epsilon={0.5}
-                    resetKey={sid}
-                  />
-                  {" · "}
-                  <SmoothValue
-                    value={diskIo.writeSpeed}
-                    format={(v) => fm.speed(Math.max(0, v)).text}
-                    prefix="W "
-                    epsilon={0.5}
-                    resetKey={sid}
-                  />
-                  {diskIo.iops != null ? (
-                    <>
-                      {" · "}
-                      <SmoothValue
-                        value={diskIo.iops}
-                        format={(v) => fm.count(Math.max(0, Math.round(v)), "iops").text}
-                        epsilon={0.5}
-                        resetKey={sid}
-                      />
-                    </>
-                  ) : null}
-                </div>
-              </div>
-            )}
             {hasExpiry && (
               <div className="aura-kv-item">
                 <div className="aura-kv-k">到期状态</div>
@@ -840,6 +787,73 @@ export function NodePage({ sid }: NodePageProps) {
               </div>
             )}
           </div>
+
+          {/* Async-only hardware telemetry rows expand smoothly via FluidCollapse so top header never jolts */}
+          <FluidCollapse open={Boolean(hasSensors || (hasDiskIo && diskIo))}>
+            <div className="aura-kv-grid" style={{ marginTop: 10 }}>
+              {hasSensors && (
+                <div className="aura-kv-item">
+                  <div className="aura-kv-k">传感器温度 / 风扇</div>
+                  <div className="aura-kv-v">
+                    {temp ? (
+                      <SmoothValue
+                        value={temp.valueC}
+                        format={(v) => fm.temperature(v).text}
+                        epsilon={0.04}
+                        resetKey={sid}
+                      />
+                    ) : (
+                      "—"
+                    )}
+                    {fan ? (
+                      <>
+                        {" · "}
+                        <SmoothValue
+                          value={fan.rpm}
+                          format={(v) => fm.rpm(Math.max(0, Math.round(v))).text}
+                          epsilon={0.5}
+                          resetKey={sid}
+                        />
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+              {hasDiskIo && diskIo && (
+                <div className="aura-kv-item">
+                  <div className="aura-kv-k">磁盘 I/O</div>
+                  <div className="aura-kv-v">
+                    <SmoothValue
+                      value={diskIo.readSpeed}
+                      format={(v) => fm.speed(Math.max(0, v)).text}
+                      prefix="R "
+                      epsilon={0.5}
+                      resetKey={sid}
+                    />
+                    {" · "}
+                    <SmoothValue
+                      value={diskIo.writeSpeed}
+                      format={(v) => fm.speed(Math.max(0, v)).text}
+                      prefix="W "
+                      epsilon={0.5}
+                      resetKey={sid}
+                    />
+                    {diskIo.iops != null ? (
+                      <>
+                        {" · "}
+                        <SmoothValue
+                          value={diskIo.iops}
+                          format={(v) => fm.count(Math.max(0, Math.round(v)), "iops").text}
+                          epsilon={0.5}
+                          resetKey={sid}
+                        />
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+            </div>
+          </FluidCollapse>
         </section>
       </div>
 

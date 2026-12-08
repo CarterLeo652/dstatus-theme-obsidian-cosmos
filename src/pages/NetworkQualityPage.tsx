@@ -17,6 +17,7 @@ import { SmoothValue } from "../components/SmoothTelemetry";
 import type {
   NetworkQualityNode,
   NetworkQualityQuery,
+  NetworkQualityQueryValue,
   NetworkQualityRange,
   NetworkQualityReading,
   NetworkTarget,
@@ -405,6 +406,9 @@ function CompareDrawer({
   );
 }
 
+// Module-level stale-while-revalidate cache so revisiting NetworkQualityPage never flashes a skeleton or shifts layout
+let cachedNqData: NetworkQualityQueryValue | null = null;
+
 export function NetworkQualityPage() {
   const ds = getDs();
   const fm = ds.format;
@@ -431,7 +435,7 @@ export function NetworkQualityPage() {
   const fleetBarsRef = useRef<HTMLDivElement | null>(null);
   const prevFleetSigRef = useRef<string>("");
   const prevColLeftRef = useRef<Map<string, number>>(new Map());
-  const lastDataRef = useRef<typeof res.data>(null);
+  const lastDataRef = useRef<NetworkQualityQueryValue | null>(cachedNqData);
   const lastCompareRef = useRef<{ sids: string[]; range: NetworkQualityRange; endAt: number } | null>(null);
 
   const queryStore = useMemo(
@@ -448,6 +452,7 @@ export function NetworkQualityPage() {
   const res = useResource(queryStore);
   if (res.availability === "ok" && res.data) {
     lastDataRef.current = res.data;
+    cachedNqData = res.data;
   }
   const data = res.data ?? (res.phase === "loading" && res.availability === "ok" ? lastDataRef.current : null);
 
@@ -734,8 +739,26 @@ export function NetworkQualityPage() {
             </SlidingPillGroup>
           </div>
 
-          {/* 24-Slot Fleet Health Trend Strip */}
-          {data?.fleetTrend && data.fleetTrend.length > 0 && (
+          {/* 24-Slot Fleet Health Trend Strip (reserve height while cold-loading so content below never jumps) */}
+          {res.phase === "loading" && !data ? (
+            <div className="aura-nq-fleet" aria-hidden="true">
+              <div className="aura-nq-fleet-meta">
+                <span>全网健康走势</span>
+                <span className="tone-muted">加载中…</span>
+              </div>
+              <div className="aura-nq-fleet-bars-wrap">
+                <div className="aura-nq-fleet-bars">
+                  {Array.from({ length: 24 }).map((_, idx) => (
+                    <span key={idx} className="aura-nq-fleet-bar" style={{ opacity: 0.28 }} />
+                  ))}
+                </div>
+              </div>
+              <div className="aura-nq-fleet-axis">
+                <span>—</span>
+                <span>最新</span>
+              </div>
+            </div>
+          ) : data?.fleetTrend && data.fleetTrend.length > 0 ? (
             <div className="aura-nq-fleet">
               <div className="aura-nq-fleet-meta">
                 <span>全网 24 段健康走势</span>
@@ -811,7 +834,7 @@ export function NetworkQualityPage() {
                 <span>最新</span>
               </div>
             </div>
-          )}
+          ) : null}
         </section>
       </div>
 

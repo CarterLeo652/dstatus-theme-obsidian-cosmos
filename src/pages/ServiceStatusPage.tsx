@@ -4,9 +4,18 @@ import { FluidHeightBox } from "../components/FluidHeightBox";
 import { InteractiveChart } from "../components/InteractiveChart";
 import { SlidingPillGroup } from "../components/SlidingPillGroup";
 import { SmoothValue } from "../components/SmoothTelemetry";
-import type { ServiceHistoryBucket, ServiceRange, ServiceState } from "../dstatus-theme";
+import type {
+  ServiceHistoryBucket,
+  ServiceRange,
+  ServiceState,
+  ServiceStatusDetail,
+  ServiceStatusOverview,
+} from "../dstatus-theme";
 import { getDs, useResource } from "../sdk";
-import { useScrollReveal } from "../utils/scrollReveal";
+
+// Module-level stale-while-revalidate caches so switching to Service Status never flashes a skeleton or shifts layout
+let cachedServiceOverview: ServiceStatusOverview | null = null;
+const cachedServiceDetails = new Map<string, ServiceStatusDetail>();
 
 interface ServiceStatusPageProps {
   serviceKey?: string;
@@ -135,7 +144,6 @@ function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
   const fm = ds.format;
   const [range, setRange] = useState<ServiceRange>("7d");
   const mainRef = useRef<HTMLElement | null>(null);
-  useScrollReveal(mainRef, ".aura-panel", serviceKey);
 
   const store = useMemo(
     () => ds.serviceStatus.service(serviceKey).history(range),
@@ -143,15 +151,16 @@ function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
   );
   const res = useResource(store);
 
-  const lastDetailRef = useRef<{ key: string; data: typeof res.data }>({
+  const lastDetailRef = useRef<{ key: string; data: ServiceStatusDetail | null }>({
     key: serviceKey,
-    data: null,
+    data: cachedServiceDetails.get(serviceKey) ?? null,
   });
   if (lastDetailRef.current.key !== serviceKey) {
-    lastDetailRef.current = { key: serviceKey, data: null };
+    lastDetailRef.current = { key: serviceKey, data: cachedServiceDetails.get(serviceKey) ?? null };
   }
   if (res.availability === "ok" && res.data) {
     lastDetailRef.current = { key: serviceKey, data: res.data };
+    cachedServiceDetails.set(serviceKey, res.data);
   }
   const detail =
     res.data ?? (res.phase === "loading" && res.availability === "ok" ? lastDetailRef.current.data : null);
@@ -348,26 +357,28 @@ export function ServiceStatusPage({ serviceKey }: ServiceStatusPageProps) {
   const ds = getDs();
   const fm = ds.format;
   const ovRes = useResource(ds.serviceStatus.overview);
-  const ovMainRef = useRef<HTMLElement | null>(null);
-  useScrollReveal(ovMainRef, ".aura-svc-card, .aura-panel", ovRes.data?.services.length ?? 0);
+  if (ovRes.availability === "ok" && ovRes.data) {
+    cachedServiceOverview = ovRes.data;
+  }
+  const ov =
+    ovRes.data ?? (ovRes.phase === "loading" && ovRes.availability === "ok" ? cachedServiceOverview : null);
 
   if (serviceKey) {
     return <ServiceDetailView serviceKey={serviceKey} />;
   }
 
-  if (ovRes.phase === "loading" && !ovRes.data) {
+  if (ovRes.phase === "loading" && !ov) {
     return (
       <main className="aura-main">
         <div className="aura-beam-shell">
-          <div className="cw-skel-panel" style={{ height: 130 }} />
+          <div className="cw-skel-panel" style={{ height: 176 }} />
         </div>
-        <div className="cw-skel-panel" style={{ height: 120 }} />
-        <div className="cw-skel-panel" style={{ height: 120 }} />
+        <div className="cw-skel-panel" style={{ height: 148 }} />
+        <div className="cw-skel-panel" style={{ height: 148 }} />
       </main>
     );
   }
 
-  const ov = ovRes.data;
   if (ovRes.availability !== "ok") {
     return (
       <main className="aura-main">
@@ -402,7 +413,7 @@ export function ServiceStatusPage({ serviceKey }: ServiceStatusPageProps) {
   }
 
   return (
-    <main ref={ovMainRef} className="aura-main">
+    <main className="aura-main">
       <div className="aura-beam-shell">
         <section className="aura-page-head">
           <div className="aura-page-head-row">

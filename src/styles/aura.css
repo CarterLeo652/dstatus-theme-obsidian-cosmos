@@ -263,6 +263,15 @@ button {
   }
 }
 
+@keyframes cw-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes cw-enter-peer {
   from {
     opacity: 0;
@@ -790,13 +799,15 @@ button {
   position: absolute;
   left: 0;
   bottom: -10px;
+  width: 1px;
   height: 1.5px;
   border-radius: 99px;
   background: linear-gradient(90deg, rgba(240, 179, 90, 0.4), var(--gold), var(--ember));
   box-shadow: 0 0 10px rgba(240, 179, 90, 0.55);
+  transform-origin: left center;
   opacity: 0;
   pointer-events: none;
-  will-change: transform, width;
+  will-change: transform;
   transition: opacity 0.2s ease;
 }
 
@@ -807,17 +818,13 @@ button {
   font-weight: 500;
   color: var(--text-secondary);
   border-radius: 6px;
-  transition: color 0.18s ease, background 0.18s ease, transform 0.14s ease;
+  transition: color 0.18s ease, background 0.18s ease;
   white-space: nowrap;
 }
 
 .aura-nav-link:hover {
   color: var(--text);
   background: rgba(238, 233, 223, 0.05);
-}
-
-.aura-nav-link:active {
-  transform: scale(0.96);
 }
 
 .aura-nav-link.is-active {
@@ -2026,7 +2033,6 @@ button {
   contain: layout style;
   cursor: pointer;
   outline: none;
-  animation: cw-card-settle 0.48s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--card-i, 0) * 38ms) both;
   transition:
     transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
     border-color 0.24s ease,
@@ -2072,9 +2078,18 @@ button {
   pointer-events: none;
 }
 
-.aura-card:hover,
+@media (hover: hover) and (pointer: fine) {
+  .aura-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(240, 179, 90, 0.45);
+    background: var(--surface-hover);
+    box-shadow:
+      0 14px 36px rgba(0, 0, 0, 0.48),
+      0 0 0 1px rgba(240, 179, 90, 0.1);
+  }
+}
+
 .aura-card:focus-visible {
-  transform: translateY(-2px);
   border-color: rgba(240, 179, 90, 0.45);
   background: var(--surface-hover);
   box-shadow:
@@ -2083,8 +2098,8 @@ button {
 }
 
 .aura-card:active {
-  transform: translateY(0) scale(0.986);
-  border-color: rgba(240, 179, 90, 0.78);
+  border-color: rgba(240, 179, 90, 0.72);
+  background: var(--surface-hover);
   transition-duration: 0.1s;
 }
 
@@ -3986,11 +4001,13 @@ button {
   transition: border-color 0.22s ease, background 0.22s ease, transform 0.22s ease;
 }
 
-.aura-svc-card:hover {
-  border-color: rgba(240, 179, 90, 0.45);
-  background: var(--surface-hover);
-  transform: translateY(-2px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+@media (hover: hover) and (pointer: fine) {
+  .aura-svc-card:hover {
+    border-color: rgba(240, 179, 90, 0.45);
+    background: var(--surface-hover);
+    transform: translateY(-2px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  }
 }
 
 .aura-svc-chev {
@@ -4004,7 +4021,8 @@ button {
 }
 
 .aura-svc-card:active {
-  transform: scale(0.99);
+  border-color: rgba(240, 179, 90, 0.68);
+  background: var(--surface-hover);
 }
 
 .uptime-bars {
@@ -4173,6 +4191,13 @@ button {
 }
 
 @media (max-width: 780px) {
+  .cw-page-stage.is-dir-deep,
+  .cw-page-stage.is-dir-back,
+  .cw-page-stage.is-dir-peer {
+    will-change: opacity;
+    animation: cw-fade-in 0.2s ease-out both;
+  }
+
   .aura-main {
     padding: 0 16px 48px;
     gap: 16px;
@@ -4295,6 +4320,11 @@ button {
   .aura-toolbar {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .aura-nq-fleet-meta {
+    min-height: 44px;
+    align-items: flex-start;
   }
 
   .aura-filter-controls {
