@@ -1,29 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CosmicWebGL, type NavDirection } from "./components/CosmicWebGL";
 import { Footer } from "./components/Footer";
 import { Header } from "./components/Header";
 import { HomePage } from "./pages/HomePage";
+import { NetworkQualityPage } from "./pages/NetworkQualityPage";
+import { NodePage } from "./pages/NodePage";
+import { ServiceStatusPage } from "./pages/ServiceStatusPage";
 import type { RouteValue } from "./dstatus-theme";
 import { getDs, useResource, useStore } from "./sdk";
 import { installSmoothScroll, syncSmoothScroll } from "./utils/smoothScroll";
-
-const NodePage = lazy(() =>
-  import("./pages/NodePage").then((m) => ({ default: m.NodePage })),
-);
-const NetworkQualityPage = lazy(() =>
-  import("./pages/NetworkQualityPage").then((m) => ({ default: m.NetworkQualityPage })),
-);
-const ServiceStatusPage = lazy(() =>
-  import("./pages/ServiceStatusPage").then((m) => ({ default: m.ServiceStatusPage })),
-);
-
-function RouteSkeleton() {
-  return (
-    <main className="aura-main" aria-busy="true">
-      <div className="aura-panel" style={{ minHeight: 220, opacity: 0.45 }} />
-    </main>
-  );
-}
 
 function routeDepth(r: RouteValue): number {
   if (r.page === "node") return 1;
@@ -75,7 +60,8 @@ export function App() {
     return installSmoothScroll();
   }, []);
 
-  useEffect(() => {
+  // Reset scroll synchronously before paint on route change so mobile/desktop never paint 1 frame at old scrollY
+  useLayoutEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
     syncSmoothScroll(0);
   }, [routeKey]);
@@ -159,13 +145,11 @@ export function App() {
       >
         {route.page === "home" && <HomePage config={config} onOpenNode={openNode} />}
 
-        <Suspense fallback={<RouteSkeleton />}>
-          {route.page === "node" && route.params.sid && <NodePage sid={route.params.sid} />}
+        {route.page === "node" && route.params.sid && <NodePage sid={route.params.sid} />}
 
-          {route.page === "network-quality" && <NetworkQualityPage />}
+        {route.page === "network-quality" && <NetworkQualityPage />}
 
-          {route.page === "service-status" && <ServiceStatusPage serviceKey={route.params.key} />}
-        </Suspense>
+        {route.page === "service-status" && <ServiceStatusPage serviceKey={route.params.key} />}
 
         {route.page === "other" && (
           <main className="aura-main">

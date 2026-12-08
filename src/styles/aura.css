@@ -34,6 +34,11 @@
   box-sizing: border-box;
 }
 
+html {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
+
 html,
 body {
   margin: 0;
@@ -124,7 +129,11 @@ button {
 
 .cw-stage {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100vh;
+  height: 100lvh;
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
@@ -235,33 +244,33 @@ button {
 @keyframes cw-enter-deep {
   from {
     opacity: 0;
-    transform: translateY(16px) scale(0.985);
+    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes cw-enter-back {
   from {
     opacity: 0;
-    transform: translateY(-10px) scale(1.012);
+    transform: translate3d(0, -6px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes cw-enter-peer {
   from {
     opacity: 0;
-    transform: translateX(14px);
+    transform: translate3d(0, 6px, 0);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -342,17 +351,17 @@ button {
 
 .cw-page-stage.is-dir-deep {
   will-change: transform, opacity;
-  animation: cw-enter-deep 0.44s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cw-enter-deep 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .cw-page-stage.is-dir-back {
   will-change: transform, opacity;
-  animation: cw-enter-back 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cw-enter-back 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .cw-page-stage.is-dir-peer {
   will-change: transform, opacity;
-  animation: cw-enter-peer 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cw-enter-peer 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Initial Opening Ceremony: unhurried 3-beat Astronomical Aperture Reveal */
@@ -4195,9 +4204,11 @@ button {
     width: 100%;
     margin-left: 0;
     padding-top: 7px;
+    padding-bottom: 4px;
     border-top: 1px solid var(--hair);
     gap: 4px;
     overflow-x: auto;
+    overflow-y: hidden;
     scrollbar-width: none;
   }
 
@@ -4211,7 +4222,7 @@ button {
   }
 
   .cw-nav-slider {
-    bottom: -8px;
+    bottom: 0;
   }
 
   .aura-hdr-action {

@@ -51,7 +51,7 @@ void main() {
     return;
   }
 
-  float fov = 1.48 + u_warp * 0.14;
+  float fov = 1.48 + u_warp * 0.03;
   float aspect = u_res.x / max(1.0, u_res.y);
   float px = (x1 * fov) / (camDist * aspect);
   float py = (y2 * fov) / camDist;
@@ -59,13 +59,13 @@ void main() {
   gl_Position = vec4(px, py, 0.0, 1.0);
 
   float twinkle = 0.78 + 0.22 * sin(u_time * (1.1 + a_phase * 2.2) + a_phase * 62.83);
-  float pt = (a_size * (21.0 + u_warp * 5.5) * u_dpr) / camDist;
+  float pt = (a_size * (21.0 + u_warp * 2.4) * u_dpr) / camDist;
   gl_PointSize = clamp(pt, 1.15 * u_dpr, 20.0 * u_dpr);
 
   float farFade = smoothstep(60.0, 14.0, camDist);
   float nearFade = smoothstep(0.8, 4.2, camDist);
-  v_alpha = min(1.0, farFade * nearFade * twinkle * (1.0 + u_warp * 0.32));
-  v_color = mix(a_color, vec3(0.98, 0.82, 0.54), u_warp * 0.24);
+  v_alpha = min(1.0, farFade * nearFade * twinkle * (1.0 + u_warp * 0.18));
+  v_color = mix(a_color, vec3(0.98, 0.82, 0.54), u_warp * 0.16);
 }
 `;
 
@@ -598,22 +598,33 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
     let w = 1440;
     let h = 900;
     let dpr = 1;
+    let lastCssW = 0;
+    let lastCssH = 0;
 
-    const resize = () => {
+    const resize = (force = false) => {
+      const cw = window.innerWidth;
+      const ch = window.innerHeight;
+      // Ignore mobile browser address-bar height jitters when viewport width is unchanged
+      if (!force && lastCssW === cw && cw <= 780 && Math.abs(ch - lastCssH) < 160) {
+        return;
+      }
+      lastCssW = cw;
+      lastCssH = ch;
       dpr = Math.min(1.5, window.devicePixelRatio || 1);
-      w = Math.max(320, Math.round(window.innerWidth * dpr));
-      h = Math.max(320, Math.round(window.innerHeight * dpr));
+      w = Math.max(320, Math.round(cw * dpr));
+      h = Math.max(320, Math.round(ch * dpr));
       canvas.width = w;
       canvas.height = h;
       gl.viewport(0, 0, w, h);
     };
-    resize();
+    resize(true);
 
     // Delta-based Z-depth camera: smooth initial aperture focus-in + immune to route scrollTo(0) rewind
     const state = {
-      camZ: (window.scrollY || 0) * 0.011 - 1.8,
+      camZ: (window.scrollY || 0) * 0.011 - 1.2,
       targetCamZ: (window.scrollY || 0) * 0.011,
-      warp: 0.55,
+      warp: 0,
+      warpTarget: 0.35,
       lastScrollY: window.scrollY || 0,
       ignoreScrollUntil: 0,
       mx: 0.5,
@@ -624,19 +635,17 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
 
     warpCallbackRef.current = (dir: NavDirection) => {
       state.lastScrollY = 0;
-      state.ignoreScrollUntil = performance.now() + 220;
+      state.ignoreScrollUntil = performance.now() + 260;
       if (dir === "deep") {
-        // Diving deeper into a node or service: crisp starlight warp thrust!
-        state.targetCamZ += 4.2;
-        state.warp = 1.0;
+        // Gentle forward drift without 1-frame FOV recoil jolt
+        state.targetCamZ += 1.6;
+        state.warpTarget = 0.65;
       } else if (dir === "back") {
-        // Stepping back up: gentle forward settle (never jarring rewind!)
-        state.targetCamZ += 1.4;
-        state.warp = 0.45;
+        state.targetCamZ += 0.55;
+        state.warpTarget = 0.3;
       } else {
-        // Lateral peer navigation (Home / Network Quality / Service Status)
-        state.targetCamZ += 2.4;
-        state.warp = 0.65;
+        state.targetCamZ += 0.9;
+        state.warpTarget = 0.4;
       }
     };
 
@@ -654,6 +663,8 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      // Mouse-only parallax: touch taps on mobile should never yank the 3D starfield camera
+      if (e.pointerType !== "mouse") return;
       state.tmx = e.clientX / Math.max(1, window.innerWidth);
       state.tmy = e.clientY / Math.max(1, window.innerHeight);
     };
@@ -665,13 +676,15 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
     const onContextRestored = () => {
       contextLost = false;
       if (initResources()) {
-        resize();
+        resize(true);
       }
     };
 
+    const onResize = () => resize(false);
+
     canvas.addEventListener("webglcontextlost", onContextLost);
     canvas.addEventListener("webglcontextrestored", onContextRestored);
-    window.addEventListener("resize", resize);
+    window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("pointermove", onPointerMove, { passive: true });
 
@@ -705,6 +718,7 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
       const isInteractive =
         Math.abs(state.targetCamZ - state.camZ) > 0.012 ||
         state.warp > 0.006 ||
+        state.warpTarget > 0.006 ||
         Math.abs(state.tmx - state.mx) > 0.0025 ||
         Math.abs(state.tmy - state.my) > 0.0025 ||
         meteor.active;
@@ -716,8 +730,10 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
 
       const camAlpha = 1 - Math.exp(-dt * 4.2);
       state.camZ += (state.targetCamZ - state.camZ) * camAlpha;
-      state.warp *= Math.exp(-dt * 3.4);
-      if (state.warp < 0.002) state.warp = 0;
+      state.warpTarget *= Math.exp(-dt * 4.6);
+      if (state.warpTarget < 0.002) state.warpTarget = 0;
+      state.warp += (state.warpTarget - state.warp) * (1 - Math.exp(-dt * 9.5));
+      if (state.warp < 0.002 && state.warpTarget === 0) state.warp = 0;
       const mouseAlpha = 1 - Math.exp(-dt * 3.8);
       state.mx += (state.tmx - state.mx) * mouseAlpha;
       state.my += (state.tmy - state.my) * mouseAlpha;
@@ -864,7 +880,7 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
       window.cancelAnimationFrame(rafId);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("pointermove", onPointerMove);
       if (starVbo) gl.deleteBuffer(starVbo);
