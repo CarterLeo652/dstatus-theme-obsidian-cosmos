@@ -1,0 +1,25 @@
+{
+  "name": "obsidian-aura",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "曜黑流光 · Raycast/Vercel 级纯黑微炫酷探针面板（Spotlight 追踪聚光灯边框 · 边框巡航光束 · 辉光端点进度条）",
+  "scripts": {
+    "dev": "vite",
+    "types": "node scripts/types.mjs",
+    "build": "tsc --noEmit && vite build",
+    "pack": "npm run build && node scripts/pack.mjs"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "typescript": "5.9.3",
+    "vite": "6.4.3"
+  },
+  "dependencies": {
+    "lucide-react": "^1.87.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

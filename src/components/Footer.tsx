@@ -1,0 +1,63 @@
+import { memo } from "react";
+import type { RouteValue, ThemeConfig } from "../dstatus-theme";
+
+interface FooterProps {
+  config: ThemeConfig;
+  route: RouteValue;
+}
+
+export const Footer = memo(function Footer({ config, route }: FooterProps) {
+  const isStandalone = route.layout === "standalone";
+
+  if (isStandalone && !config.branding.showDStatusLink) {
+    return null;
+  }
+
+  return (
+    <footer className="aura-footer">
+      <div className="aura-footer-inner">
+        <div className="aura-footer-left">
+          {!isStandalone && (
+            <>
+              <span style={{ fontWeight: 650, color: "var(--text)" }}>
+                {config.footer.customText || config.site.name}
+              </span>
+              {config.footer.showVersion && config.site.version && (
+                <>
+                  <span style={{ opacity: 0.4 }}>·</span>
+                  <span style={{ fontFamily: "var(--font-mono)", fontSize: 11 }}>
+                    {config.site.version}
+                  </span>
+                </>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="aura-footer-links">
+          {!isStandalone &&
+            config.footer.links.map((link, idx) => (
+              <a
+                key={`${link.url}-${idx}`}
+                href={link.url}
+                target={link.newWindow ? "_blank" : undefined}
+                rel={link.newWindow ? "noopener noreferrer" : undefined}
+              >
+                {link.text}
+              </a>
+            ))}
+          {!isStandalone && config.footer.showGithub && config.footer.githubUrl && (
+            <a href={config.footer.githubUrl} target="_blank" rel="noopener noreferrer">
+              GitHub
+            </a>
+          )}
+          {config.branding.showDStatusLink && (
+            <a href={config.branding.href} target="_blank" rel="noopener noreferrer">
+              {config.branding.text || "Powered by DStatus"}
+            </a>
+          )}
+        </div>
+      </div>
+    </footer>
+  );
+});
