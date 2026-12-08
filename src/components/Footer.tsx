@@ -19,7 +19,8 @@ export const Footer = memo(function Footer({ config, route }: FooterProps) {
         <div className="aura-footer-left">
           {!isStandalone && (
             <>
-              <span style={{ fontWeight: 650, color: "var(--text)" }}>
+              <span className="aura-footer-dot" aria-hidden="true" />
+              <span style={{ fontWeight: 600, color: "var(--text)" }}>
                 {config.footer.customText || config.site.name}
               </span>
               {config.footer.showVersion && config.site.version && (

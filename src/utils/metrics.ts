@@ -62,7 +62,7 @@ export function computeClusterHealth(ov: OverviewValue | null) {
   return { tone: "good" as const, label: "全网正常" };
 }
 
-export function severityToTone(
+function severityToTone(
   sev?: Severity | null,
   fallback?: "good" | "warn" | "bad" | "muted",
 ): "good" | "warn" | "bad" | "muted" {

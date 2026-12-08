@@ -8,6 +8,7 @@ import { NodePage } from "./pages/NodePage";
 import { ServiceStatusPage } from "./pages/ServiceStatusPage";
 import type { RouteValue } from "./dstatus-theme";
 import { getDs, useResource, useStore } from "./sdk";
+import { installSmoothScroll, syncSmoothScroll } from "./utils/smoothScroll";
 
 function routeDepth(r: RouteValue): number {
   if (r.page === "node") return 1;
@@ -20,6 +21,8 @@ export function App() {
   const configRes = useResource(ds.configuration);
   const config = configRes.data ?? ds.config;
   const route = useStore(ds.router.route);
+  const appearance = useStore(ds.appearance);
+  const conn = useStore(ds.connection);
   const overviewRes = useResource(ds.overview);
   const nodesRes = useResource(ds.nodes);
   const assetRes = useResource(ds.assetPreview);
@@ -29,6 +32,13 @@ export function App() {
   const [hideCash, setHideCash] = useState<boolean>(() =>
     ds.storage.get<boolean>("hideCash", false),
   );
+  const [initDone, setInitDone] = useState(false);
+
+  // Release initial opening-ceremony class once settled so card FLIP & hover never fight animation-fill-mode
+  useEffect(() => {
+    const timer = window.setTimeout(() => setInitDone(true), 1250);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Track navigation hierarchy direction (init / deep / back / peer) synchronously with zero extra re-render
   const routeKey = `${route.page}:${route.params.sid ?? ""}:${route.params.key ?? ""}`;
@@ -52,10 +62,12 @@ export function App() {
   useEffect(() => {
     document.documentElement.style.colorScheme = "dark";
     document.body.style.backgroundColor = "#0a0a0b";
+    return installSmoothScroll();
   }, []);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    syncSmoothScroll(0);
   }, [routeKey]);
 
   // Tactile Astronomical Click Pulse Ring on interactive elements (pure DOM + CSS transform, zero React re-renders)
@@ -108,6 +120,9 @@ export function App() {
     [ds],
   );
 
+  const pageTransitions = appearance.pageTransitions !== false;
+  const showConnBanner = conn.state === "offline" || conn.state === "reconnecting";
+
   return (
     <div className="aura-app">
       <CosmicWebGL routeKey={routeKey} navDir={navDir} />
@@ -123,9 +138,31 @@ export function App() {
         onOpenNode={openNode}
       />
 
-      <div key={routeKey} className={`cw-page-stage is-dir-${navDir}`}>
-        {navDir !== "init" && <span className="cw-route-scan" aria-hidden="true" />}
+      {showConnBanner && (
+        <div
+          className={`aura-conn-banner ${conn.state === "offline" ? "is-bad" : "is-warn"}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className={`aura-dot is-pulse ${conn.state === "offline" ? "is-bad" : "is-warn"}`} />
+          <span>
+            {conn.state === "offline"
+              ? "实时连接已断开，当前展示上次缓存数据，等待网络恢复..."
+              : "正在重新建立实时遥测连接..."}
+          </span>
+        </div>
+      )}
 
+      <div
+        key={pageTransitions ? routeKey : "static"}
+        className={`cw-page-stage ${
+          pageTransitions
+            ? navDir === "init" && initDone
+              ? ""
+              : `is-dir-${navDir}`
+            : ""
+        }`}
+      >
         {route.page === "home" && (
           <HomePage
             overview={overviewRes.data}

@@ -28,7 +28,17 @@ export function TitaniumSelect<T extends string = string>({
   prefix,
 }: TitaniumSelectProps<T>) {
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setMounted(false), 170);
+    return () => window.clearTimeout(timer);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -67,8 +77,12 @@ export function TitaniumSelect<T extends string = string>({
         <ChevronDown size={13} className="ti-select-chev" />
       </button>
 
-      {open && (
-        <div className="ti-select-menu" role="listbox" aria-label={ariaLabel}>
+      {mounted && (
+        <div
+          className={`ti-select-menu ${open ? "is-open" : "is-closing"}`}
+          role="listbox"
+          aria-label={ariaLabel}
+        >
           {options.map((opt) => {
             const selected = opt.value === value;
             return (

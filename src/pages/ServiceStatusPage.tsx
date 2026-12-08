@@ -1,8 +1,12 @@
-import { Activity, AlertTriangle, ArrowLeft, CheckCircle2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Activity, AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, RotateCcw } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { FluidHeightBox } from "../components/FluidHeightBox";
 import { InteractiveChart } from "../components/InteractiveChart";
+import { SlidingPillGroup } from "../components/SlidingPillGroup";
+import { SmoothValue } from "../components/SmoothTelemetry";
 import type { ServiceHistoryBucket, ServiceRange, ServiceState } from "../dstatus-theme";
 import { getDs, useResource } from "../sdk";
+import { useScrollReveal } from "../utils/scrollReveal";
 
 interface ServiceStatusPageProps {
   serviceKey?: string;
@@ -22,20 +26,70 @@ function bucketBarClass(state: ServiceState) {
   return "";
 }
 
-function formatBucketTooltip(b: ServiceHistoryBucket, range?: ServiceRange): string {
+function formatBucketStamp(b: ServiceHistoryBucket, range?: ServiceRange): string {
   const d = new Date(b.startAt * 1000);
-  const stamp = Number.isNaN(d.getTime())
-    ? ""
-    : range === "24h"
-      ? `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:00`
-      : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const parts: string[] = [];
-  if (stamp) parts.push(stamp);
-  parts.push(
-    b.availabilityPct != null ? `可用率 ${b.availabilityPct.toFixed(2)}%` : "暂无采样",
+  if (Number.isNaN(d.getTime())) return "";
+  if (range === "24h") {
+    return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:00`;
+  }
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function UptimeBarStrip({
+  history,
+  range,
+  ariaLabel,
+}: {
+  history: ServiceHistoryBucket[];
+  range: ServiceRange;
+  ariaLabel?: string;
+}) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const bars = history.slice(-90);
+  const hovered = hoverIdx != null ? bars[hoverIdx] : null;
+  const pct = hoverIdx != null && bars.length > 0 ? ((hoverIdx + 0.5) / bars.length) * 100 : 0;
+  const alignCls = pct > 76 ? "is-right" : pct < 24 ? "is-left" : "";
+
+  return (
+    <div
+      className="uptime-bars-wrap"
+      onPointerLeave={() => setHoverIdx(null)}
+    >
+      <div key={range} className="uptime-bars cw-bars-swap" aria-label={ariaLabel}>
+        {bars.map((b, i) => (
+          <span
+            key={i}
+            className={`uptime-bar ${bucketBarClass(b.state)} ${hoverIdx === i ? "is-hovered" : ""}`}
+            onPointerEnter={() => setHoverIdx(i)}
+          />
+        ))}
+      </div>
+      {hovered && (
+        <div
+          className={`cw-bar-tip ${alignCls}`}
+          style={
+            alignCls === "is-right"
+              ? { right: `${Math.max(0, 100 - pct).toFixed(2)}%` }
+              : { left: `${pct.toFixed(2)}%` }
+          }
+        >
+          <span className="tone-muted">{formatBucketStamp(hovered, range)}</span>
+          <span className="cw-bar-tip-sep">·</span>
+          <span className={stateBadgeClass(hovered.state)}>
+            {hovered.availabilityPct != null
+              ? `可用率 ${hovered.availabilityPct.toFixed(2)}%`
+              : "暂无采样"}
+          </span>
+          {hovered.latencyMs != null && (
+            <>
+              <span className="cw-bar-tip-sep">·</span>
+              <span className="tone-gold">{Math.round(hovered.latencyMs)} ms</span>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
-  if (b.latencyMs != null) parts.push(`延迟 ${Math.round(b.latencyMs)} ms`);
-  return parts.join(" · ");
 }
 
 function rangeStartLabel(range: ServiceRange, mobile: boolean): string {
@@ -48,13 +102,27 @@ function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
   const ds = getDs();
   const fm = ds.format;
   const [range, setRange] = useState<ServiceRange>("7d");
+  const mainRef = useRef<HTMLElement | null>(null);
+  useScrollReveal(mainRef, ".aura-panel", serviceKey);
 
   const store = useMemo(
     () => ds.serviceStatus.service(serviceKey).history(range),
     [ds, serviceKey, range],
   );
   const res = useResource(store);
-  const detail = res.data;
+
+  const lastDetailRef = useRef<{ key: string; data: typeof res.data }>({
+    key: serviceKey,
+    data: null,
+  });
+  if (lastDetailRef.current.key !== serviceKey) {
+    lastDetailRef.current = { key: serviceKey, data: null };
+  }
+  if (res.availability === "ok" && res.data) {
+    lastDetailRef.current = { key: serviceKey, data: res.data };
+  }
+  const detail =
+    res.data ?? (res.phase === "loading" && res.availability === "ok" ? lastDetailRef.current.data : null);
 
   if (res.phase === "loading" && !detail) {
     return (
@@ -68,38 +136,55 @@ function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
   }
 
   if (!detail) {
+    const msg =
+      res.availability !== "ok"
+        ? fm.availability(res.availability).text
+        : res.error
+          ? fm.error(res.error).text
+          : "未找到该公开服务或暂无数据";
     return (
       <main className="aura-main">
         <div className="aura-panel" style={{ padding: 36, textAlign: "center" }}>
-          <div style={{ fontWeight: 700 }}>未找到该公开服务或暂无数据</div>
-          <button
-            type="button"
-            className="aura-pill-btn is-active"
-            style={{ marginTop: 12 }}
-            onClick={() => ds.router.navigate(ds.router.href("service-status"))}
-          >
-            返回服务状态总览
-          </button>
+          <div style={{ fontWeight: 650 }}>{msg}</div>
+          <div style={{ display: "inline-flex", gap: 10, marginTop: 14 }}>
+            {res.error && (
+              <button
+                type="button"
+                className="aura-pill-btn"
+                onClick={() => void res.refresh()}
+              >
+                <RotateCcw size={12} />
+                <span>重试</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="aura-pill-btn is-active"
+              onClick={() => ds.router.navigate(ds.router.href("service-status"))}
+            >
+              返回服务状态总览
+            </button>
+          </div>
         </div>
       </main>
     );
   }
 
   return (
-    <main className="aura-main">
+    <main ref={mainRef} className="aura-main">
       <div className="aura-beam-shell">
         <section className="aura-page-head">
           <div className="aura-page-head-row">
             <button
               type="button"
-              className="aura-pill-btn"
+              className="aura-pill-btn cw-back-btn"
               onClick={() => ds.router.navigate(ds.router.href("service-status"))}
             >
-              <ArrowLeft size={14} />
+              <ArrowLeft size={14} className="cw-back-ico" />
               <span>返回总览</span>
             </button>
 
-            <div className="aura-pills">
+            <SlidingPillGroup activeKey={range}>
               {(["24h", "7d", "90d"] as ServiceRange[]).map((r) => (
                 <button
                   key={r}
@@ -110,7 +195,7 @@ function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
                   {r}
                 </button>
               ))}
-            </div>
+            </SlidingPillGroup>
           </div>
 
           <div>
@@ -128,33 +213,40 @@ function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
             <div className="aura-kv-item">
               <div className="aura-kv-k">区间可用率 ({range})</div>
               <div className="aura-kv-v">
-                {detail.summary.availabilityPct != null
-                  ? `${detail.summary.availabilityPct.toFixed(2)}%`
-                  : "—"}
+                <SmoothValue
+                  value={detail.summary.availabilityPct}
+                  format={(v) => `${Math.max(0, Math.min(100, v)).toFixed(2)}%`}
+                  epsilon={0.004}
+                  resetKey={serviceKey}
+                />
               </div>
             </div>
             <div className="aura-kv-item">
               <div className="aura-kv-k">平均响应延迟</div>
               <div className="aura-kv-v">
-                {detail.summary.latencyMs != null ? `${Math.round(detail.summary.latencyMs)} ms` : "—"}
+                <SmoothValue
+                  value={detail.summary.latencyMs}
+                  format={(v) => fm.latency(Math.max(0, v)).text}
+                  epsilon={0.08}
+                  resetKey={serviceKey}
+                />
               </div>
             </div>
             <div className="aura-kv-item">
               <div className="aura-kv-k">故障次数</div>
-              <div className="aura-kv-v">{detail.summary.incidentCount}</div>
+              <div className="aura-kv-v">
+                <SmoothValue
+                  value={detail.summary.incidentCount}
+                  format={(v) => String(Math.max(0, Math.round(v)))}
+                  epsilon={0.08}
+                  resetKey={serviceKey}
+                />
+              </div>
             </div>
           </div>
 
           <div>
-            <div className="uptime-bars">
-              {detail.history.slice(-90).map((b, i) => (
-                <span
-                  key={i}
-                  className={`uptime-bar ${bucketBarClass(b.state)}`}
-                  title={formatBucketTooltip(b, range)}
-                />
-              ))}
-            </div>
+            <UptimeBarStrip history={detail.history} range={range} ariaLabel="服务历史健康条" />
             <div className="uptime-axis">
               <span className="uptime-axis-desk">{rangeStartLabel(range, false)}</span>
               <span className="uptime-axis-mob">{rangeStartLabel(range, true)}</span>
@@ -168,7 +260,7 @@ function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
         <div className="aura-panel-head">
           <div className="aura-panel-title">响应延迟曲线 ({range})</div>
         </div>
-        <div key={range} className="cw-panel-swap">
+        <div>
           <InteractiveChart
             series={[{ label: "响应延迟", color: "#f0b35a", data: detail.latencySeries.latencyMs }]}
             timestamps={detail.latencySeries.t}
@@ -176,41 +268,46 @@ function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
             height={140}
             minScale={50}
             peakLabel="峰值"
-            formatVal={(v) => `${Math.round(v)} ms`}
+            formatVal={(v) => fm.latency(Math.max(0, v)).text}
+            yExponent={0.6}
           />
         </div>
       </section>
 
-      {(detail.notableIncidents.length > 0 || detail.briefIncidentCount > 0) && (
-        <section className="aura-panel">
-          <div className="aura-panel-head">
-            <div className="aura-panel-title">近期故障事件</div>
-            {detail.briefIncidentCount > 0 && (
-              <span className="tone-muted" style={{ fontSize: 11.5, fontFamily: "var(--font-mono)" }}>
-                已合并 {detail.briefIncidentCount} 次短暂波动 (&lt;5m)
-              </span>
+      <FluidHeightBox
+        morphKey={`${range}:${detail.notableIncidents.length}:${detail.briefIncidentCount}`}
+      >
+        {(detail.notableIncidents.length > 0 || detail.briefIncidentCount > 0) && (
+          <section className="aura-panel">
+            <div className="aura-panel-head">
+              <div className="aura-panel-title">近期故障事件</div>
+              {detail.briefIncidentCount > 0 && (
+                <span className="tone-muted" style={{ fontSize: 11.5, fontFamily: "var(--font-mono)" }}>
+                  已合并 {detail.briefIncidentCount} 次短暂波动 (&lt;5m)
+                </span>
+              )}
+            </div>
+            {detail.notableIncidents.length > 0 ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {detail.notableIncidents.map((inc, idx) => (
+                  <div key={`${inc.startedAt}-${idx}`} className="aura-kv-item">
+                    <div style={{ fontWeight: 650, fontSize: 13 }}>
+                      {fm.serviceIncident(inc, "short").text}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 3 }}>
+                      {fm.serviceIncident(inc, "span").text} · {fm.serviceIncident(inc, "message").text}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="tone-muted" style={{ fontSize: 12.5 }}>
+                区间内无持续超过 5 分钟的主要中断事件
+              </div>
             )}
-          </div>
-          {detail.notableIncidents.length > 0 ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {detail.notableIncidents.map((inc, idx) => (
-                <div key={`${inc.startedAt}-${idx}`} className="aura-kv-item">
-                  <div style={{ fontWeight: 650, fontSize: 13 }}>
-                    {fm.serviceIncident(inc, "short").text}
-                  </div>
-                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 3 }}>
-                    {fm.serviceIncident(inc, "span").text} · {fm.serviceIncident(inc, "message").text}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="tone-muted" style={{ fontSize: 12.5 }}>
-              区间内无持续超过 5 分钟的主要中断事件
-            </div>
-          )}
-        </section>
-      )}
+          </section>
+        )}
+      </FluidHeightBox>
     </main>
   );
 }
@@ -219,6 +316,8 @@ export function ServiceStatusPage({ serviceKey }: ServiceStatusPageProps) {
   const ds = getDs();
   const fm = ds.format;
   const ovRes = useResource(ds.serviceStatus.overview);
+  const ovMainRef = useRef<HTMLElement | null>(null);
+  useScrollReveal(ovMainRef, ".aura-svc-card, .aura-panel", ovRes.data?.services.length ?? 0);
 
   if (serviceKey) {
     return <ServiceDetailView serviceKey={serviceKey} />;
@@ -237,6 +336,31 @@ export function ServiceStatusPage({ serviceKey }: ServiceStatusPageProps) {
   }
 
   const ov = ovRes.data;
+  if (ovRes.availability !== "ok") {
+    return (
+      <main className="aura-main">
+        <div className="aura-empty">{fm.availability(ovRes.availability).text}</div>
+      </main>
+    );
+  }
+  if (ovRes.error && !ov) {
+    return (
+      <main className="aura-main">
+        <div className="aura-empty">
+          <div>{fm.error(ovRes.error).text}</div>
+          <button
+            type="button"
+            className="aura-pill-btn is-active"
+            style={{ marginTop: 12 }}
+            onClick={() => void ovRes.refresh()}
+          >
+            <RotateCcw size={12} />
+            <span>重新加载</span>
+          </button>
+        </div>
+      </main>
+    );
+  }
   if (!ov) {
     return (
       <main className="aura-main">
@@ -246,7 +370,7 @@ export function ServiceStatusPage({ serviceKey }: ServiceStatusPageProps) {
   }
 
   return (
-    <main className="aura-main">
+    <main ref={ovMainRef} className="aura-main">
       <div className="aura-beam-shell">
         <section className="aura-page-head">
           <div className="aura-page-head-row">
@@ -267,13 +391,22 @@ export function ServiceStatusPage({ serviceKey }: ServiceStatusPageProps) {
               <div>
                 <div className="aura-svc-stat-k">正常服务</div>
                 <div className="aura-svc-stat-v">
-                  {ov.operationalCount} / {ov.serviceCount}
+                  <SmoothValue
+                    value={ov.operationalCount}
+                    format={(v) => String(Math.max(0, Math.round(v)))}
+                    epsilon={0.08}
+                  />{" "}
+                  / {ov.serviceCount}
                 </div>
               </div>
               <div>
                 <div className="aura-svc-stat-k">90 天可用率</div>
                 <div className="aura-svc-stat-v tone-good">
-                  {ov.availabilityPct != null ? `${ov.availabilityPct.toFixed(2)}%` : "—"}
+                  <SmoothValue
+                    value={ov.availabilityPct}
+                    format={(v) => `${Math.max(0, Math.min(100, v)).toFixed(2)}%`}
+                    epsilon={0.004}
+                  />
                 </div>
               </div>
             </div>
@@ -336,20 +469,17 @@ export function ServiceStatusPage({ serviceKey }: ServiceStatusPageProps) {
                     {fm.serviceStatus(svc, "label").text}
                   </span>
                   <span style={{ fontSize: 12.5, fontWeight: 650 }}>
-                    {svc.availabilityPct != null ? `${svc.availabilityPct.toFixed(2)}%` : "—"}
+                    <SmoothValue
+                      value={svc.availabilityPct}
+                      format={(v) => `${Math.max(0, Math.min(100, v)).toFixed(2)}%`}
+                      epsilon={0.004}
+                    />
                   </span>
+                  <ChevronRight size={14} className="aura-svc-chev" aria-hidden="true" />
                 </div>
               </div>
 
-              <div className="uptime-bars" aria-label="服务历史健康条">
-                {svc.history.slice(-90).map((b, idx) => (
-                  <span
-                    key={idx}
-                    className={`uptime-bar ${bucketBarClass(b.state)}`}
-                    title={formatBucketTooltip(b, "90d")}
-                  />
-                ))}
-              </div>
+              <UptimeBarStrip history={svc.history} range="90d" ariaLabel="服务历史健康条" />
               <div className="uptime-axis">
                 <span className="uptime-axis-desk">90 天前</span>
                 <span className="uptime-axis-mob">近 45 天</span>

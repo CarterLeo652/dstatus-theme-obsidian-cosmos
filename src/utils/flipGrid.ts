@@ -1,0 +1,142 @@
+import { useLayoutEffect, useRef, type RefObject } from "react";
+
+interface FlipGridOptions {
+  /** Data attribute name without `data-`, e.g. `"node-sid"` or `"platform-id"`. */
+  dataAttr: string;
+  /** Reset tracked rects without animating when this changes (e.g. viewMode or entity sid). */
+  resetKey?: string | number;
+  /** Duration in ms for FLIP position glide. */
+  moveDuration?: number;
+  /** Duration in ms for newly entering items. */
+  enterDuration?: number;
+  /** Per-item entrance stagger in ms. */
+  staggerMs?: number;
+  /** Max staggered items so large grids feel brisk. */
+  maxStaggerItems?: number;
+  /** Subtle scale on enter (1 for table rows, ~0.97 for cards). */
+  enterScale?: number;
+  /** Y offset in px on enter. */
+  enterY?: number;
+}
+
+/**
+ * Shared GPU FLIP + staggered entrance choreography for grids and lists.
+ * Keeps items mounted across filter/tab/sort/search changes so surviving items glide
+ * to their new coordinates while newly entering items rise smoothly into place.
+ */
+export function useFlipGrid(
+  containerRef: RefObject<HTMLElement | null>,
+  orderKey: string,
+  opts: FlipGridOptions,
+) {
+  const prevPosRef = useRef<Map<string, { left: number; top: number }>>(new Map());
+  const prevResetRef = useRef<string | number | undefined>(opts.resetKey);
+
+  const {
+    dataAttr,
+    resetKey,
+    moveDuration = 400,
+    enterDuration = 360,
+    staggerMs = 26,
+    maxStaggerItems = 10,
+    enterScale = 0.972,
+    enterY = 12,
+  } = opts;
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    const resetChanged = prevResetRef.current !== resetKey;
+    prevResetRef.current = resetKey;
+
+    if (!container) {
+      prevPosRef.current.clear();
+      return;
+    }
+
+    const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+    const selector = `[data-${dataAttr}]`;
+    const items = Array.from(container.querySelectorAll<HTMLElement>(selector));
+    const sx = window.scrollX;
+    const sy = window.scrollY;
+    const nextPos = new Map<string, { left: number; top: number }>();
+
+    for (const el of items) {
+      const id = el.getAttribute(`data-${dataAttr}`);
+      if (!id) continue;
+      const r = el.getBoundingClientRect();
+      nextPos.set(id, { left: r.left + sx, top: r.top + sy });
+    }
+
+    const prevPos = prevPosRef.current;
+    const hadPrevious = !resetChanged && prevPos.size > 0;
+
+    if (hadPrevious && !reduced) {
+      let enterIdx = 0;
+      const vh = window.innerHeight || 900;
+
+      for (const el of items) {
+        const id = el.getAttribute(`data-${dataAttr}`);
+        if (!id) continue;
+        const cur = nextPos.get(id);
+        if (!cur) continue;
+        const prev = prevPos.get(id);
+
+        if (prev) {
+          const dx = prev.left - cur.left;
+          const dy = prev.top - cur.top;
+          if (Math.abs(dx) > 1.5 || Math.abs(dy) > 1.5) {
+            if (el.dataset.reveal === "wait") el.dataset.reveal = "in";
+            el.animate(
+              [
+                { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)` },
+                { transform: "translate3d(0, 0, 0)" },
+              ],
+              {
+                duration: moveDuration,
+                easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              },
+            );
+          }
+        } else {
+          const rectTop = cur.top - sy;
+          if (rectTop > -120 && rectTop < vh * 1.2) {
+            if (el.dataset.reveal === "wait") el.dataset.reveal = "in";
+            const delay = Math.min(enterIdx, maxStaggerItems) * staggerMs;
+            enterIdx++;
+            el.animate(
+              [
+                {
+                  opacity: 0,
+                  transform: `translate3d(0, ${enterY}px, 0) scale(${enterScale})`,
+                },
+                {
+                  opacity: 1,
+                  transform: "translate3d(0, 0, 0) scale(1)",
+                },
+              ],
+              {
+                duration: enterDuration,
+                delay,
+                easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+                fill: "backwards",
+              },
+            );
+          }
+        }
+      }
+    }
+
+    prevPosRef.current = nextPos;
+  }, [
+    containerRef,
+    orderKey,
+    dataAttr,
+    resetKey,
+    moveDuration,
+    enterDuration,
+    staggerMs,
+    maxStaggerItems,
+    enterScale,
+    enterY,
+  ]);
+}

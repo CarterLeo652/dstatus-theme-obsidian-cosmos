@@ -49,6 +49,7 @@ export default defineConfig({
       "/assets": { target: panelOrigin, changeOrigin: true },
       "/public-files": { target: panelOrigin, changeOrigin: true },
       "/media": { target: panelOrigin, changeOrigin: true },
+      "/globe": { target: panelOrigin, changeOrigin: true },
       "/img": { target: panelOrigin, changeOrigin: true },
       "/ws": { target: panelOrigin, ws: true, changeOrigin: true },
     },

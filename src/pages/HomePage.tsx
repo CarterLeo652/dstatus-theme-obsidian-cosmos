@@ -1,7 +1,9 @@
-import { LayoutGrid, List, Search, Wifi, X } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { LayoutGrid, List, RotateCcw, Search, Wifi, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CommandHero } from "../components/CommandHero";
+import { FluidHeightBox } from "../components/FluidHeightBox";
 import { NodeGrid } from "../components/NodeGrid";
+import { SlidingPillGroup } from "../components/SlidingPillGroup";
 import { TitaniumSelect, type SelectOption } from "../components/TitaniumSelect";
 import type { HomeNetworkMode, OverviewValue, SortKey, ThemeConfig } from "../dstatus-theme";
 import { getDs, useResource, useStore } from "../sdk";
@@ -52,13 +54,39 @@ export function HomePage({
   onOpenNode,
 }: HomePageProps) {
   const ds = getDs();
+  const fm = ds.format;
   const query = useStore(ds.homeQuery);
   const queryRes = useResource(ds.homeQuery.results);
   const netRes = useResource(ds.network);
   const allNodesRes = useResource(ds.nodes);
-  const pinnedList = useStore(ds.preferences.pinned);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [selectedRegion, setSelectedRegion] = useState<string>("");
+
+  const showRegions = config.home.region.enabled;
+  const showNetwork =
+    config.home.networkEnabled && config.home.networkHasTargets && config.home.fields.latency;
+
+  useEffect(() => {
+    if (!showRegions && selectedRegion) {
+      setSelectedRegion("");
+    }
+  }, [showRegions, selectedRegion]);
+
+  // Press "/" to quickly focus node search, "Escape" to clear/blur
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const queriedNodes = queryRes.data?.list ?? allNodesRes.data?.list ?? [];
   const allNodes = allNodesRes.data?.list ?? queriedNodes;
@@ -66,21 +94,11 @@ export function HomePage({
   const groups = queryRes.data?.groups ?? [];
   const networkMap = netRes.data ?? {};
 
-  const pinnedSet = useMemo(() => new Set(pinnedList), [pinnedList]);
-
   const visibleNodes = useMemo(() => {
-    const filtered = selectedRegion
+    return showRegions && selectedRegion
       ? queriedNodes.filter((n) => getNodeRegion(n).key === selectedRegion)
       : queriedNodes;
-    if (pinnedSet.size === 0) return filtered;
-    const pinned: typeof filtered = [];
-    const rest: typeof filtered = [];
-    for (const n of filtered) {
-      if (pinnedSet.has(n.sid)) pinned.push(n);
-      else rest.push(n);
-    }
-    return [...pinned, ...rest];
-  }, [queriedNodes, selectedRegion, pinnedSet]);
+  }, [queriedNodes, selectedRegion, showRegions]);
 
   const selectedRegionLabel = useMemo(() => {
     if (!selectedRegion) return "";
@@ -92,13 +110,6 @@ export function HomePage({
   const activeStatus = (query.status ?? "all") as "all" | "online" | "offline";
   const activeSortBy = (query.sort?.by ?? "default") as SortKey;
   const activeSortDir = (query.sort?.dir ?? "desc") as "asc" | "desc";
-
-  const handleTogglePin = useCallback(
-    (sid: string) => {
-      ds.preferences.pinned.toggle(sid);
-    },
-    [ds],
-  );
 
   const handleSortColumn = useCallback(
     (by: SortKey) => {
@@ -112,44 +123,67 @@ export function HomePage({
   );
 
   const isLoading = queryRes.phase === "loading" && allNodes.length === 0;
+  const hasFilters = Boolean(
+    activeGroup || selectedRegion || activeStatus !== "all" || (query.search ?? "").trim(),
+  );
+
+  const resetFilters = useCallback(() => {
+    setSelectedRegion("");
+    ds.homeQuery.set({ groups: [], status: "all", search: "" });
+  }, [ds]);
+
+  const homeAvailability =
+    queryRes.availability !== "ok"
+      ? queryRes.availability
+      : allNodesRes.availability !== "ok"
+        ? allNodesRes.availability
+        : "ok";
+  const homeError = queryRes.error ?? allNodesRes.error ?? null;
 
   return (
     <main className="aura-main">
-      <CommandHero
-        overview={overview}
-        nodes={allNodes}
-        siteName={config.site.name}
-        selectedRegion={selectedRegion}
-        onSelectRegion={setSelectedRegion}
-      />
+      {config.home.nodesEnabled && (
+        <CommandHero
+          overview={overview}
+          nodes={allNodes}
+          siteName={config.site.name}
+          showRegions={showRegions}
+          showLatency={showNetwork}
+          regionMap={config.home.regionMap}
+          selectedRegion={selectedRegion}
+          onSelectRegion={setSelectedRegion}
+        />
+      )}
 
       <div className="aura-toolbar">
-        <div className="aura-pills">
-          <button
-            type="button"
-            className={`aura-pill-btn ${!activeGroup ? "is-active" : ""}`}
-            onClick={() => ds.homeQuery.set({ groups: [] })}
-          >
-            <span>全部</span>
-            <span className="aura-pill-count">{totalCount}</span>
-          </button>
-
-          {groups.map((g) => (
+        <div className="aura-toolbar-left">
+          <SlidingPillGroup activeKey={activeGroup || "__all__"}>
             <button
-              key={g.id}
               type="button"
-              className={`aura-pill-btn ${activeGroup === g.id ? "is-active" : ""}`}
-              onClick={() => ds.homeQuery.set({ groups: activeGroup === g.id ? [] : [g.id] })}
+              className={`aura-pill-btn ${!activeGroup ? "is-active" : ""}`}
+              onClick={() => ds.homeQuery.set({ groups: [] })}
             >
-              <span>{g.name}</span>
-              <span className="aura-pill-count">{g.catalogCount}</span>
+              <span>全部</span>
+              <span className="aura-pill-count">{totalCount}</span>
             </button>
-          ))}
+
+            {groups.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                className={`aura-pill-btn ${activeGroup === g.id ? "is-active" : ""}`}
+                onClick={() => ds.homeQuery.set({ groups: activeGroup === g.id ? [] : [g.id] })}
+              >
+                <span>{g.name}</span>
+                <span className="aura-pill-count">{g.catalogCount}</span>
+              </button>
+            ))}
+          </SlidingPillGroup>
 
           {selectedRegion && (
             <button
               type="button"
-              className="aura-pill-btn is-active"
+              className="aura-pill-btn is-active cw-chip-pop"
               onClick={() => setSelectedRegion("")}
             >
               地区: {selectedRegionLabel} ✕
@@ -161,11 +195,18 @@ export function HomePage({
           <div className="aura-search-wrap">
             <Search size={13} className="aura-search-icon" />
             <input
+              ref={searchInputRef}
               type="search"
               className="aura-search-input"
               placeholder="搜索节点..."
               value={query.search ?? ""}
               onChange={(e) => ds.homeQuery.set({ search: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  if (query.search) ds.homeQuery.set({ search: "" });
+                  e.currentTarget.blur();
+                }
+              }}
             />
             {query.search ? (
               <button
@@ -176,7 +217,11 @@ export function HomePage({
               >
                 <X size={12} />
               </button>
-            ) : null}
+            ) : (
+              <kbd className="aura-search-kbd" aria-hidden="true">
+                /
+              </kbd>
+            )}
           </div>
 
           <div className="aura-control-row">
@@ -199,15 +244,17 @@ export function HomePage({
               }
             />
 
-            <button
-              type="button"
-              className={`aura-pill-btn ${netMode === "isp" ? "is-active" : ""}`}
-              onClick={onToggleNetMode}
-              title="切换综合延迟与三网延迟"
-            >
-              <Wifi size={13} />
-              <span>{netMode === "isp" ? "三网" : "综合"}</span>
-            </button>
+            {showNetwork && (
+              <button
+                type="button"
+                className={`aura-pill-btn ${netMode === "isp" ? "is-active" : ""}`}
+                onClick={onToggleNetMode}
+                title="切换综合延迟与三网延迟"
+              >
+                <Wifi size={13} />
+                <span>{netMode === "isp" ? "三网" : "综合"}</span>
+              </button>
+            )}
 
             <div className="aura-seg" role="group" aria-label="视图切换">
               <span
@@ -243,26 +290,48 @@ export function HomePage({
             <div key={i} className="cw-skel-card" />
           ))}
         </div>
-      ) : (
-        <div
-          key={`${viewMode}:${activeGroup}:${selectedRegion}:${activeStatus}:${activeSortBy}`}
-          className="cw-grid-morph"
-        >
-          <NodeGrid
-            nodes={visibleNodes}
-            networkMap={networkMap}
-            viewMode={viewMode}
-            netMode={netMode}
-            fields={config.home.fields}
-            tagsVisible={config.home.tagsVisible}
-            pinnedSet={pinnedSet}
-            sortBy={activeSortBy}
-            sortDir={activeSortDir}
-            onTogglePin={handleTogglePin}
-            onSortColumn={handleSortColumn}
-            onOpenNode={onOpenNode}
-          />
+      ) : homeAvailability !== "ok" ? (
+        <div className="aura-empty">
+          <div>{fm.availability(homeAvailability).text}</div>
         </div>
+      ) : homeError && visibleNodes.length === 0 ? (
+        <div className="aura-empty">
+          <div>{fm.error(homeError).text}</div>
+          <button
+            type="button"
+            className="aura-pill-btn is-active"
+            style={{ marginTop: 12 }}
+            onClick={() => {
+              void queryRes.refresh();
+              void allNodesRes.refresh();
+            }}
+          >
+            <RotateCcw size={12} />
+            <span>重新加载</span>
+          </button>
+        </div>
+      ) : (
+        <FluidHeightBox
+          morphKey={`${viewMode}:${activeGroup}:${selectedRegion}:${activeStatus}:${visibleNodes.length}`}
+        >
+          <div key={viewMode} className="cw-grid-morph">
+            <NodeGrid
+              nodes={visibleNodes}
+              networkMap={networkMap}
+              viewMode={viewMode}
+              netMode={netMode}
+              showNetwork={showNetwork}
+              fields={config.home.fields}
+              tagsVisible={config.home.tagsVisible}
+              hasFilters={hasFilters}
+              onResetFilters={resetFilters}
+              sortBy={activeSortBy}
+              sortDir={activeSortDir}
+              onSortColumn={handleSortColumn}
+              onOpenNode={onOpenNode}
+            />
+          </div>
+        </FluidHeightBox>
       )}
     </main>
   );
