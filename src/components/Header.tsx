@@ -51,12 +51,11 @@ export const Header = memo(function Header({
   const assetPopoverRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef<HTMLSpanElement | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
-  const [sliderStyle, setSliderStyle] = useState<{ left: number; width: number; visible: boolean }>({
-    left: 0,
-    width: 0,
-    visible: false,
-  });
-  const [sliderReady, setSliderReady] = useState(false);
+  const navSliderRef = useRef<HTMLSpanElement | null>(null);
+  const prevSliderRef = useRef<{ left: number; width: number } | null>(null);
+  const navAnimRef = useRef<Animation | null>(null);
+  const navRouteKey = `${route.page}:${route.layout === "standalone" ? "1" : "0"}`;
+  const prevNavRouteRef = useRef<string>(navRouteKey);
 
   useEffect(() => {
     if (healthOpen) {
@@ -130,35 +129,97 @@ export const Header = memo(function Header({
   const isStandalone = route.layout === "standalone";
 
   useLayoutEffect(() => {
-    const updateSlider = () => {
-      const nav = navRef.current;
-      if (!nav) return;
-      const activeEl = nav.querySelector<HTMLElement>(".aura-nav-link.is-active");
-      if (!activeEl) {
-        setSliderStyle((prev) => (prev.visible ? { ...prev, width: 0, visible: false } : prev));
-        return;
-      }
-      const left = activeEl.offsetLeft + 10;
-      const width = Math.max(12, activeEl.offsetWidth - 20);
-      setSliderStyle({ left, width, visible: true });
+    const nav = navRef.current;
+    const slider = navSliderRef.current;
+    if (!nav || !slider) return;
+
+    const apply = (pos: { left: number; width: number }) => {
+      slider.style.transform = `translate3d(${pos.left}px, 0, 0)`;
+      slider.style.width = `${pos.width}px`;
+      slider.style.opacity = "1";
     };
-    updateSlider();
-    window.addEventListener("resize", updateSlider);
+
+    const measure = () => {
+      const activeEl = nav.querySelector<HTMLElement>(".aura-nav-link.is-active");
+      if (!activeEl) return null;
+      return {
+        left: activeEl.offsetLeft + 10,
+        width: Math.max(12, activeEl.offsetWidth - 20),
+      };
+    };
+
+    const next = measure();
+    const routeChanged = prevNavRouteRef.current !== navRouteKey;
+    prevNavRouteRef.current = navRouteKey;
+
+    if (!next) {
+      navAnimRef.current?.cancel();
+      navAnimRef.current = null;
+      slider.style.opacity = "0";
+      prevSliderRef.current = null;
+      return;
+    }
+
+    const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+    const prev = prevSliderRef.current;
+
+    if (routeChanged && prev && !reduced) {
+      let from = prev;
+      if (navAnimRef.current) {
+        const navRect = nav.getBoundingClientRect();
+        const sRect = slider.getBoundingClientRect();
+        from = { left: sRect.left - navRect.left, width: sRect.width };
+        navAnimRef.current.cancel();
+        navAnimRef.current = null;
+      }
+      apply(next);
+      prevSliderRef.current = next;
+      if (Math.abs(from.left - next.left) > 0.5 || Math.abs(from.width - next.width) > 0.5) {
+        const anim = slider.animate(
+          [
+            { transform: `translate3d(${from.left.toFixed(1)}px, 0, 0)`, width: `${from.width.toFixed(1)}px` },
+            { transform: `translate3d(${next.left.toFixed(1)}px, 0, 0)`, width: `${next.width.toFixed(1)}px` },
+          ],
+          { duration: 340, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+        );
+        navAnimRef.current = anim;
+        anim.onfinish = () => {
+          if (navAnimRef.current === anim) navAnimRef.current = null;
+        };
+        anim.oncancel = () => {
+          if (navAnimRef.current === anim) navAnimRef.current = null;
+        };
+      }
+    } else if (!navAnimRef.current) {
+      apply(next);
+      prevSliderRef.current = next;
+    }
+
+    const syncStatic = () => {
+      if (navAnimRef.current) return;
+      const cur = measure();
+      if (!cur) return;
+      apply(cur);
+      prevSliderRef.current = cur;
+    };
+
+    window.addEventListener("resize", syncStatic);
     let alive = true;
     document.fonts?.ready.then(() => {
-      if (alive) updateSlider();
+      if (alive) syncStatic();
     });
     return () => {
       alive = false;
-      window.removeEventListener("resize", updateSlider);
+      window.removeEventListener("resize", syncStatic);
     };
-  }, [route.page, route.params.sid, route.params.key, config.navigation.items.length, isStandalone]);
+  }, [navRouteKey, config.navigation.items.length]);
 
   useEffect(() => {
-    if (!sliderStyle.visible || sliderReady) return;
-    const raf = requestAnimationFrame(() => setSliderReady(true));
-    return () => cancelAnimationFrame(raf);
-  }, [sliderStyle.visible, sliderReady]);
+    return () => {
+      navAnimRef.current?.cancel();
+      navAnimRef.current = null;
+    };
+  }, []);
 
   const watchNodes = useMemo(() => {
     if (!nodes.length) return [];
@@ -374,15 +435,7 @@ export const Header = memo(function Header({
                 </a>
               );
             })}
-            <span
-              className={`cw-nav-slider ${sliderReady ? "is-ready" : ""}`}
-              style={{
-                transform: `translateX(${sliderStyle.left}px)`,
-                width: `${sliderStyle.width}px`,
-                opacity: sliderStyle.visible ? 1 : 0,
-              }}
-              aria-hidden="true"
-            />
+            <span ref={navSliderRef} className="cw-nav-slider" aria-hidden="true" />
           </nav>
         </div>
 
@@ -571,7 +624,9 @@ export const Header = memo(function Header({
                           <div
                             className={`aura-popover-v ${valueDisplayMode !== "created" ? "tone-gold" : ""}`}
                           >
-                            {hideCash ? "••••" : fmtMoney(assetPreview.remaining)}
+                            <span key={hideCash ? "m1" : "o1"} className="cw-val-flip">
+                              {hideCash ? "••••" : fmtMoney(assetPreview.remaining)}
+                            </span>
                           </div>
                         </div>
                         <div className="aura-popover-metric">
@@ -579,13 +634,17 @@ export const Header = memo(function Header({
                           <div
                             className={`aura-popover-v ${valueDisplayMode === "created" ? "tone-gold" : ""}`}
                           >
-                            {hideCash ? "••••" : fmtMoney(assetPreview.created)}
+                            <span key={hideCash ? "m2" : "o2"} className="cw-val-flip">
+                              {hideCash ? "••••" : fmtMoney(assetPreview.created)}
+                            </span>
                           </div>
                         </div>
                         <div className="aura-popover-metric">
                           <div className="aura-popover-k">月均成本 (30d)</div>
                           <div className="aura-popover-v">
-                            {hideCash ? "••••" : fmtMoney(assetPreview.monthlyCost30d)}
+                            <span key={hideCash ? "m3" : "o3"} className="cw-val-flip">
+                              {hideCash ? "••••" : fmtMoney(assetPreview.monthlyCost30d)}
+                            </span>
                           </div>
                         </div>
                         <div className="aura-popover-metric">

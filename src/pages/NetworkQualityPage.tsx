@@ -1,6 +1,5 @@
 import {
   ArrowDown,
-  ArrowUp,
   ChevronRight,
   GitCompare,
   Moon,
@@ -86,7 +85,7 @@ function ExpandedNodeSeries({
 
   useFlipGrid(
     chipsRef,
-    `${focusedTargetIds.length > 0 ? "1" : "0"}:${nodeTargets.map((t) => t.target.id).join(",")}`,
+    `${metric}:${focusedTargetIds.length > 0 ? "1" : "0"}:${nodeTargets.map((t) => t.target.id).join(",")}`,
     {
       dataAttr: "nq-chip",
       resetKey: node.sid,
@@ -115,192 +114,197 @@ function ExpandedNodeSeries({
     });
   };
 
-  if (!series) {
-    return (
-      <FluidHeightBox morphKey={res.phase === "loading" ? "loading" : "empty"}>
-        <div className="aura-nq-expand tone-muted">
-          {res.phase === "loading" ? "正在加载历史延迟曲线..." : "暂无历史曲线数据"}
-        </div>
-      </FluidHeightBox>
-    );
-  }
-
-  let chartCurves: { label: string; color: string; data: (number | null)[] }[];
-  if (focusedTargetIds.length > 0) {
-    chartCurves = [];
-    for (const tid of focusedTargetIds) {
-      const line = series.lines.find((l) => String(l.targetId) === String(tid));
-      if (!line) continue;
-      const dataArr = metric === "loss" ? line.lossPct : line.latencyMs;
-      if (dataArr.some((v) => typeof v === "number" && Number.isFinite(v))) {
-        chartCurves.push({
-          label: targetNameById[line.targetId] || line.targetId,
-          color: focusedColorMap.get(tid) ?? LINE_COLORS[0],
-          data: dataArr,
-        });
+  let chartCurves: { label: string; color: string; data: (number | null)[] }[] = [];
+  if (series) {
+    if (focusedTargetIds.length > 0) {
+      for (const tid of focusedTargetIds) {
+        const line = series.lines.find((l) => String(l.targetId) === String(tid));
+        if (!line) continue;
+        const dataArr = metric === "loss" ? line.lossPct : line.latencyMs;
+        if (dataArr.some((v) => typeof v === "number" && Number.isFinite(v))) {
+          chartCurves.push({
+            label: targetNameById[line.targetId] || line.targetId,
+            color: focusedColorMap.get(tid) ?? LINE_COLORS[0],
+            data: dataArr,
+          });
+        }
       }
+    } else {
+      const rawCurves =
+        groupBy === "isp" && series.ispLines.length > 0
+          ? series.ispLines.map((l) => ({
+              label: l.isp,
+              data: metric === "loss" ? l.lossPct : l.latencyMs,
+            }))
+          : series.lines.map((l) => ({
+              label: targetNameById[l.targetId] || l.targetId,
+              data: metric === "loss" ? l.lossPct : l.latencyMs,
+            }));
+      chartCurves = rawCurves
+        .filter((c) => c.data.some((v) => typeof v === "number" && Number.isFinite(v)))
+        .slice(0, 6)
+        .map((c, idx) => ({
+          label: c.label,
+          color: LINE_COLORS[idx % LINE_COLORS.length],
+          data: c.data,
+        }));
     }
-  } else {
-    const rawCurves =
-      groupBy === "isp" && series.ispLines.length > 0
-        ? series.ispLines.map((l) => ({
-            label: l.isp,
-            data: metric === "loss" ? l.lossPct : l.latencyMs,
-          }))
-        : series.lines.map((l) => ({
-            label: targetNameById[l.targetId] || l.targetId,
-            data: metric === "loss" ? l.lossPct : l.latencyMs,
-          }));
-    chartCurves = rawCurves
-      .filter((c) => c.data.some((v) => typeof v === "number" && Number.isFinite(v)))
-      .slice(0, 6)
-      .map((c, idx) => ({
-        label: c.label,
-        color: LINE_COLORS[idx % LINE_COLORS.length],
-        data: c.data,
-      }));
   }
 
   return (
-    <div className="aura-nq-expand">
-      <div className="aura-nq-expand-bar">
-        <span className="tone-muted" style={{ fontSize: 11.5 }}>
-          {focusedTargetIds.length > 0
-            ? `已选 ${focusedTargetIds.length} 条线路对比`
-            : "点击下方线路可多选同屏对比（最多 6 条）"}
-        </span>
-        <SlidingPillGroup activeKey={metric}>
-          <button
-            type="button"
-            className={`aura-pill-btn ${metric === "latency" ? "is-active" : ""}`}
-            onClick={() => setMetric("latency")}
-          >
-            延迟
-          </button>
-          <button
-            type="button"
-            className={`aura-pill-btn ${metric === "loss" ? "is-active" : ""}`}
-            onClick={() => setMetric("loss")}
-          >
-            丢包
-          </button>
-        </SlidingPillGroup>
-      </div>
-
-      <FluidHeightBox morphKey={`${metric}:${focusedTargetIds.join(",")}:${chartCurves.length}`}>
-        {chartCurves.length > 0 ? (
-          <InteractiveChart
-            series={chartCurves}
-            timestamps={series.t}
-            viewWidth={760}
-            height={126}
-            minScale={metric === "loss" ? 5 : 50}
-            peakLabel={metric === "loss" ? "峰值丢包" : "峰值"}
-            formatVal={(v) => (metric === "loss" ? fm.loss(v).text : fm.latency(v).text)}
-            yExponent={metric === "loss" ? 0.65 : 0.6}
-            compact
-          />
-        ) : (
-          <div className="aura-net-empty tone-muted cw-chip-pop">
-            当前范围暂无{metric === "loss" ? "丢包" : "延迟"}曲线样本
-          </div>
-        )}
-      </FluidHeightBox>
-
-      {nodeTargets.length > 0 && (
-        <div ref={chipsRef} className="aura-nq-expand-targets">
-          {focusedTargetIds.length > 0 && (
-            <button
-              type="button"
-              data-nq-chip="__reset__"
-              className="aura-nq-target-chip is-reset"
-              onClick={() => setFocusedTargetIds([])}
-            >
-              <span>全部线路 ({nodeTargets.length})</span>
-            </button>
-          )}
-          {nodeTargets.map(({ target, reading }) => {
-            const active = focusedTargetIds.includes(target.id);
-            const dotColor = focusedColorMap.get(target.id);
-            const hasLoss = reading.lossPct != null && reading.lossPct >= 0.1;
-            const lossTone =
-              reading.lossPct == null
-                ? "tone-muted"
-                : reading.lossPct >= 5
-                  ? "tone-bad"
-                  : reading.lossPct >= 0.1
-                    ? "tone-warn"
-                    : "tone-good";
-            const atLimit = !active && focusedTargetIds.length >= 6;
-            return (
+    <FluidHeightBox
+      morphKey={
+        series
+          ? `ready:${metric}:${focusedTargetIds.join(",")}:${chartCurves.length}`
+          : res.phase === "loading"
+            ? "loading"
+            : "empty"
+      }
+    >
+      {!series ? (
+        <div className="aura-nq-expand tone-muted">
+          {res.phase === "loading" ? "正在加载历史延迟曲线..." : "暂无历史曲线数据"}
+        </div>
+      ) : (
+        <div className="aura-nq-expand">
+          <div className="aura-nq-expand-bar">
+            <span className="tone-muted" style={{ fontSize: 11.5 }}>
+              {focusedTargetIds.length > 0
+                ? `已选 ${focusedTargetIds.length} 条线路对比`
+                : "点击下方线路可多选同屏对比（最多 6 条）"}
+            </span>
+            <SlidingPillGroup activeKey={metric}>
               <button
-                key={target.id}
                 type="button"
-                data-nq-chip={target.id}
-                className={`aura-nq-target-chip ${active ? "is-active" : ""}`}
-                disabled={atLimit}
-                onClick={() => toggleFocusTarget(target.id)}
-                title={
-                  atLimit
-                    ? "最多同时对比 6 条线路"
-                    : active
-                      ? "点击取消对比该线路"
-                      : "点击加入多线路对比"
-                }
+                className={`aura-pill-btn ${metric === "latency" ? "is-active" : ""}`}
+                onClick={() => setMetric("latency")}
               >
-                {dotColor && (
-                  <span
-                    className="aura-nq-target-dot"
-                    style={{ background: dotColor }}
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="aura-nq-target-name">{target.name}</span>
-                {metric === "loss" ? (
-                  <>
-                    <strong className={`aura-nq-target-ms ${lossTone}`}>
-                      <SmoothValue
-                        value={reading.lossPct}
-                        format={(v) => fm.loss(Math.max(0, v)).text}
-                        epsilon={0.05}
-                      />
-                    </strong>
-                    {reading.latencyMs != null && (
-                      <SmoothValue
-                        value={reading.latencyMs}
-                        format={(v) => fm.latency(Math.max(0, v)).text}
-                        epsilon={0.08}
-                        className="tone-muted"
-                      />
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <strong
-                      className={`aura-nq-target-ms tone-${pingTone(reading.latencyMs, reading.latencySeverity)}`}
-                    >
-                      <SmoothValue
-                        value={reading.latencyMs}
-                        format={(v) => fm.latency(Math.max(0, v)).text}
-                        epsilon={0.08}
-                      />
-                    </strong>
-                    {hasLoss && (
-                      <SmoothValue
-                        value={reading.lossPct}
-                        format={(v) => fm.loss(Math.max(0, v)).text}
-                        epsilon={0.05}
-                        className={reading.lossPct! >= 5 ? "tone-bad" : "tone-warn"}
-                      />
-                    )}
-                  </>
-                )}
+                延迟
               </button>
-            );
-          })}
+              <button
+                type="button"
+                className={`aura-pill-btn ${metric === "loss" ? "is-active" : ""}`}
+                onClick={() => setMetric("loss")}
+              >
+                丢包
+              </button>
+            </SlidingPillGroup>
+          </div>
+
+          {chartCurves.length > 0 ? (
+            <InteractiveChart
+              series={chartCurves}
+              timestamps={series.t}
+              viewWidth={760}
+              height={126}
+              minScale={metric === "loss" ? 5 : 50}
+              peakLabel={metric === "loss" ? "峰值丢包" : "峰值"}
+              formatVal={(v) => (metric === "loss" ? fm.loss(v).text : fm.latency(v).text)}
+              yExponent={metric === "loss" ? 0.65 : 0.6}
+              compact
+            />
+          ) : (
+            <div className="aura-net-empty tone-muted cw-chip-pop">
+              当前范围暂无{metric === "loss" ? "丢包" : "延迟"}曲线样本
+            </div>
+          )}
+
+          {nodeTargets.length > 0 && (
+            <div ref={chipsRef} className="aura-nq-expand-targets">
+              {focusedTargetIds.length > 0 && (
+                <button
+                  type="button"
+                  data-nq-chip="__reset__"
+                  className="aura-nq-target-chip is-reset"
+                  onClick={() => setFocusedTargetIds([])}
+                >
+                  <span>全部线路 ({nodeTargets.length})</span>
+                </button>
+              )}
+              {nodeTargets.map(({ target, reading }) => {
+                const active = focusedTargetIds.includes(target.id);
+                const dotColor = focusedColorMap.get(target.id);
+                const hasLoss = reading.lossPct != null && reading.lossPct >= 0.1;
+                const lossTone =
+                  reading.lossPct == null
+                    ? "tone-muted"
+                    : reading.lossPct >= 5
+                      ? "tone-bad"
+                      : reading.lossPct >= 0.1
+                        ? "tone-warn"
+                        : "tone-good";
+                const atLimit = !active && focusedTargetIds.length >= 6;
+                return (
+                  <button
+                    key={target.id}
+                    type="button"
+                    data-nq-chip={target.id}
+                    className={`aura-nq-target-chip ${active ? "is-active" : ""}`}
+                    disabled={atLimit}
+                    onClick={() => toggleFocusTarget(target.id)}
+                    title={
+                      atLimit
+                        ? "最多同时对比 6 条线路"
+                        : active
+                          ? "点击取消对比该线路"
+                          : "点击加入多线路对比"
+                    }
+                  >
+                    {dotColor && (
+                      <span
+                        className="aura-nq-target-dot"
+                        style={{ background: dotColor }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="aura-nq-target-name">{target.name}</span>
+                    {metric === "loss" ? (
+                      <>
+                        <strong className={`aura-nq-target-ms ${lossTone}`}>
+                          <SmoothValue
+                            value={reading.lossPct}
+                            format={(v) => fm.loss(Math.max(0, v)).text}
+                            epsilon={0.05}
+                          />
+                        </strong>
+                        {reading.latencyMs != null && (
+                          <SmoothValue
+                            value={reading.latencyMs}
+                            format={(v) => fm.latency(Math.max(0, v)).text}
+                            epsilon={0.08}
+                            className="tone-muted"
+                          />
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <strong
+                          className={`aura-nq-target-ms tone-${pingTone(reading.latencyMs, reading.latencySeverity)}`}
+                        >
+                          <SmoothValue
+                            value={reading.latencyMs}
+                            format={(v) => fm.latency(Math.max(0, v)).text}
+                            epsilon={0.08}
+                          />
+                        </strong>
+                        {hasLoss && (
+                          <SmoothValue
+                            value={reading.lossPct}
+                            format={(v) => fm.loss(Math.max(0, v)).text}
+                            epsilon={0.05}
+                            className={reading.lossPct! >= 5 ? "tone-bad" : "tone-warn"}
+                          />
+                        )}
+                      </>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
-    </div>
+    </FluidHeightBox>
   );
 }
 
@@ -326,6 +330,19 @@ function CompareDrawer({
   const lastCmpRef = useRef<typeof cmp>(null);
   if (cmp) lastCmpRef.current = cmp;
   const shownCmp = cmp ?? lastCmpRef.current;
+  const cmpGridRef = useRef<HTMLDivElement | null>(null);
+  useFlipGrid(
+    cmpGridRef,
+    (shownCmp?.nodes ?? []).map((e) => e.node.sid).join(","),
+    {
+      dataAttr: "cmp-sid",
+      moveDuration: 340,
+      enterDuration: 300,
+      staggerMs: 28,
+      enterScale: 0.96,
+      enterY: 8,
+    },
+  );
 
   return (
     <section className="aura-panel aura-nq-cmp" aria-label="多节点延迟对比">
@@ -350,9 +367,9 @@ function CompareDrawer({
             所选节点之间暂无共同探测线路可供横向对比
           </div>
         ) : (
-          <div className="aura-nq-cmp-grid">
+          <div ref={cmpGridRef} className="aura-nq-cmp-grid">
             {shownCmp.nodes.map((entry, idx) => (
-              <div key={entry.node.sid} className="aura-kv-item">
+              <div key={entry.node.sid} data-cmp-sid={entry.node.sid} className="aura-kv-item">
                 <div className="aura-nq-cmp-head">
                   <span
                     className="aura-nq-cmp-dot"
@@ -867,7 +884,7 @@ export function NetworkQualityPage() {
           {search ? (
             <button
               type="button"
-              className="aura-search-clear"
+              className="aura-search-clear cw-chip-pop"
               aria-label="清除搜索"
               onClick={() => setSearch("")}
             >
@@ -925,7 +942,7 @@ export function NetworkQualityPage() {
       ) : !data || sortedNodes.length === 0 ? (
         <div className="aura-empty cw-chip-pop">当前筛选条件下暂无网络质量数据</div>
       ) : (
-        <FluidHeightBox morphKey={`${issuesOnly}:${search}:${sortedNodes.length}:${expandedSid || ""}`}>
+        <FluidHeightBox morphKey={`${issuesOnly}:${search}:${sortedNodes.length}`}>
           <div className="aura-nq-scroll">
             <div ref={matrixRef} className="aura-nq-matrix">
             <div className="aura-nq-head" style={{ gridTemplateColumns }}>
@@ -936,14 +953,12 @@ export function NetworkQualityPage() {
                 onClick={() => toggleSort(undefined)}
               >
                 <span>综合延迟</span>
-                {!subSort &&
-                  sortCol?.by === "latency" &&
-                  !sortCol.id &&
-                  (sortCol.dir === "asc" ? (
-                    <ArrowUp size={11} className="tone-gold" />
-                  ) : (
-                    <ArrowDown size={11} className="tone-gold" />
-                  ))}
+                {!subSort && sortCol?.by === "latency" && !sortCol.id && (
+                  <ArrowDown
+                    size={11}
+                    className={`tone-gold cw-sort-arrow ${sortCol.dir === "asc" ? "is-asc" : ""}`}
+                  />
+                )}
               </button>
               {displayColumns.map((col) => {
                 const isSub = Boolean(col.parentId);
@@ -964,12 +979,12 @@ export function NetworkQualityPage() {
                       title={col.name}
                     >
                       <span className="aura-nq-col-lbl">{col.name}</span>
-                      {active &&
-                        (dir === "asc" ? (
-                          <ArrowUp size={11} className="tone-gold" />
-                        ) : (
-                          <ArrowDown size={11} className="tone-gold" />
-                        ))}
+                      {active && (
+                        <ArrowDown
+                          size={11}
+                          className={`tone-gold cw-sort-arrow ${dir === "asc" ? "is-asc" : ""}`}
+                        />
+                      )}
                     </button>
                     {col.expandable && (
                       <button
@@ -1006,9 +1021,10 @@ export function NetworkQualityPage() {
                     onClick={() => setExpandedSid(isOpen ? null : node.sid)}
                   >
                     <div className="aura-nq-cell aura-nq-sticky aura-nq-node">
-                      {compareMode && (
+                      <span className={`aura-nq-chk-slot ${compareMode ? "is-open" : ""}`}>
                         <button
                           type="button"
+                          tabIndex={compareMode ? 0 : -1}
                           className={`aura-nq-chk ${isCompared ? "is-checked" : ""}`}
                           aria-label={isCompared ? "取消勾选对比" : "勾选加入对比"}
                           title="勾选 2~6 台节点进行横向对比"
@@ -1017,7 +1033,7 @@ export function NetworkQualityPage() {
                             toggleCompare(node.sid);
                           }}
                         />
-                      )}
+                      </span>
                       <ChevronRight
                         size={13}
                         className={`aura-nq-chev ${isOpen ? "is-open" : ""}`}

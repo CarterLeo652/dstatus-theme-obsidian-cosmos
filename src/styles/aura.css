@@ -785,14 +785,8 @@ button {
   box-shadow: 0 0 10px rgba(240, 179, 90, 0.55);
   opacity: 0;
   pointer-events: none;
-  transition:
-    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-    width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.2s ease;
-}
-
-.cw-nav-slider.is-ready {
-  opacity: 1;
+  will-change: transform, width;
+  transition: opacity 0.2s ease;
 }
 
 .aura-nav-link {
@@ -1240,6 +1234,8 @@ button {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  animation: cw-tip-fade 0.14s ease both;
+  transition: left 0.1s ease-out, top 0.1s ease-out;
 }
 
 .cw-globe-tip-top {
@@ -3239,6 +3235,36 @@ button {
   color: var(--text);
 }
 
+.cw-sort-arrow {
+  flex-shrink: 0;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cw-sort-arrow.is-asc {
+  transform: rotate(180deg);
+}
+
+.aura-nq-chk-slot {
+  display: inline-flex;
+  align-items: center;
+  width: 0;
+  margin-right: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition:
+    width 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-right 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
+}
+
+.aura-nq-chk-slot.is-open {
+  width: 15px;
+  margin-right: 4px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .aura-nq-chk {
   width: 13px;
   height: 13px;
@@ -3247,7 +3273,6 @@ button {
   background: transparent;
   padding: 0;
   flex-shrink: 0;
-  animation: cw-chip-pop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
   transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease, box-shadow 0.2s ease;
 }
 

@@ -211,7 +211,7 @@ export function HomePage({
             {query.search ? (
               <button
                 type="button"
-                className="aura-search-clear"
+                className="aura-search-clear cw-chip-pop"
                 aria-label="清除搜索"
                 onClick={() => ds.homeQuery.set({ search: "" })}
               >
@@ -252,7 +252,9 @@ export function HomePage({
                 title="切换综合延迟与三网延迟"
               >
                 <Wifi size={13} />
-                <span>{netMode === "isp" ? "三网" : "综合"}</span>
+                <span key={netMode} className="cw-val-flip">
+                  {netMode === "isp" ? "三网" : "综合"}
+                </span>
               </button>
             )}
 

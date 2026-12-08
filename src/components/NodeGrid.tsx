@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, RotateCcw } from "lucide-react";
+import { ArrowDown, RotateCcw } from "lucide-react";
 import { memo, useRef, type CSSProperties, type PointerEvent } from "react";
 import type {
   HomeNetworkMode,
@@ -386,12 +386,12 @@ export const NodeGrid = memo(function NodeGrid({
       >
         <span className="aura-th-sort-inner">
           <span>{label}</span>
-          {active &&
-            (sortDir === "asc" ? (
-              <ArrowUp size={11} className="tone-gold" />
-            ) : (
-              <ArrowDown size={11} className="tone-gold" />
-            ))}
+          {active && (
+            <ArrowDown
+              size={11}
+              className={`tone-gold cw-sort-arrow ${sortDir === "asc" ? "is-asc" : ""}`}
+            />
+          )}
         </span>
       </th>
     );

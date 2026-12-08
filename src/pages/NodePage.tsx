@@ -419,7 +419,7 @@ export function NodePage({ sid }: NodePageProps) {
     enterY: 10,
   });
 
-  const targetChipOrderKey = `${selectedTargetIds.length > 0 ? "1" : "0"}:${(net?.targets ?? []).map((t) => t.targetId).join(",")}`;
+  const targetChipOrderKey = `${netMetric}:${selectedTargetIds.length > 0 ? "1" : "0"}:${(net?.targets ?? []).map((t) => t.targetId).join(",")}`;
   useFlipGrid(netTargetsRef, targetChipOrderKey, {
     dataAttr: "target-chip",
     resetKey: sid,
@@ -1280,7 +1280,7 @@ export function NodePage({ sid }: NodePageProps) {
                 {streamSearch ? (
                   <button
                     type="button"
-                    className="aura-search-clear"
+                    className="aura-search-clear cw-chip-pop"
                     aria-label="清除搜索"
                     onClick={() => setStreamSearch("")}
                   >
@@ -1477,11 +1477,16 @@ export function NodePage({ sid }: NodePageProps) {
             <div className="aura-kv-item">
               <div className="aura-kv-k">总额度</div>
               <div className="aura-kv-v">
-                {activeTraffic?.unlimited
-                  ? "不限量"
-                  : activeTraffic?.limit != null
-                    ? fm.bytes(activeTraffic.limit).text
-                    : "—"}
+                {activeTraffic?.unlimited ? (
+                  "不限量"
+                ) : (
+                  <SmoothValue
+                    value={activeTraffic?.limit}
+                    format={(v) => fm.bytes(Math.max(0, v)).text}
+                    epsilon={1}
+                    resetKey={sid}
+                  />
+                )}
               </div>
             </div>
             <div className="aura-kv-item">
