@@ -1,5 +1,6 @@
 import { Check, ChevronDown } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { usePopupPosition } from "../utils/popupPosition";
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -12,96 +13,151 @@ interface TitaniumSelectProps<T extends string = string> {
   onChange: (value: T) => void;
   ariaLabel: string;
   prefix?: string;
+  placement?: "auto" | "below";
 }
 
-/**
- * Custom Machined Black-Titanium Dropdown Menu:
- * - Exact 32px height & 0.0px vertical alignment with search input and pill buttons
- * - Zero ugly native OS <select> popup or unstyled browser chevron
- * - Animated rotating chevron, active golden-amber checkmark, click-outside & Esc dismissal
- */
 export function TitaniumSelect<T extends string = string>({
   value,
   options,
   onChange,
   ariaLabel,
   prefix,
+  placement,
 }: TitaniumSelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [highlight, setHighlight] = useState(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = usePopupPosition(open, 6, placement);
+  const menuId = useId();
+  const selectedIndex = Math.max(0, options.findIndex((option) => option.value === value));
 
   useEffect(() => {
-    if (open) {
-      setMounted(true);
-      return;
-    }
+    if (!mounted || open) return;
     const timer = window.setTimeout(() => setMounted(false), 170);
     return () => window.clearTimeout(timer);
+  }, [mounted, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
   useEffect(() => {
     if (!open) return;
-    const onDocDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onDocDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+    // Scroll only the menu. scrollIntoView could also move the whole page.
+    const menu = menuRef.current;
+    const item = menu?.children[highlight] as HTMLElement | undefined;
+    if (!menu || !item) return;
+    if (item.offsetTop < menu.scrollTop) menu.scrollTop = item.offsetTop;
+    else if (item.offsetTop + item.offsetHeight > menu.scrollTop + menu.clientHeight) {
+      menu.scrollTop = item.offsetTop + item.offsetHeight - menu.clientHeight;
+    }
+  }, [open, highlight, menuRef]);
 
-  const activeOpt = options.find((o) => o.value === value) ?? options[0];
+  function openMenu() {
+    setHighlight(selectedIndex);
+    setMounted(true);
+    setOpen(true);
+  }
+
+  function choose(index: number) {
+    if (options[index]) onChange(options[index].value);
+    setOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
+  }
+
+  function handleKey(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === "Tab") {
+      setOpen(false);
+      return;
+    }
+    if (!open) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        openMenu();
+      }
+      return;
+    }
+    switch (event.key) {
+      case "ArrowDown": setHighlight((i) => Math.min(options.length - 1, i + 1)); break;
+      case "ArrowUp": setHighlight((i) => Math.max(0, i - 1)); break;
+      case "Home": setHighlight(0); break;
+      case "End": setHighlight(options.length - 1); break;
+      case "Enter":
+      case " ": choose(highlight); break;
+      case "Escape": setOpen(false); break;
+      default: return;
+    }
+    event.preventDefault();
+  }
 
   return (
-    <div ref={wrapRef} className={`ti-select-wrap ${open ? "is-open" : ""}`}>
+    <div ref={wrapRef} className={`ti-select-wrap ${open ? "is-open" : ""}`}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}>
       <button
+        ref={triggerRef}
         type="button"
+        role="combobox"
         className="ti-select-trigger"
         aria-label={ariaLabel}
+        aria-describedby={`${menuId}-value`}
         aria-haspopup="listbox"
+        aria-controls={mounted ? menuId : undefined}
+        aria-activedescendant={open && options[highlight] ? `${menuId}-${highlight}` : undefined}
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onKeyDown={handleKey}
+        onClick={() => open ? setOpen(false) : openMenu()}
       >
         <span className="ti-select-label">
           {prefix && <span className="ti-select-prefix">{prefix}</span>}
-          <span>{activeOpt?.label ?? ""}</span>
+          <span className="ti-select-values">
+            {options.map((option, index) => (
+              <span
+                key={option.value}
+                id={index === selectedIndex ? `${menuId}-value` : undefined}
+                aria-hidden={index !== selectedIndex || undefined}
+              >
+                {option.label}
+              </span>
+            ))}
+          </span>
         </span>
         <ChevronDown size={13} className="ti-select-chev" />
       </button>
 
       {mounted && (
         <div
+          ref={menuRef}
+          id={menuId}
           className={`ti-select-menu ${open ? "is-open" : "is-closing"}`}
           role="listbox"
           aria-label={ariaLabel}
+          inert={!open}
+          aria-hidden={!open}
         >
-          {options.map((opt) => {
-            const selected = opt.value === value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                className={`ti-select-item ${selected ? "is-selected" : ""}`}
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                }}
-              >
-                <span>{opt.label}</span>
-                {selected && <Check size={12} className="ti-select-check" />}
-              </button>
-            );
-          })}
+          {options.map((opt, index) => (
+            <div
+              key={opt.value}
+              id={`${menuId}-${index}`}
+              role="option"
+              aria-selected={opt.value === value}
+              className={`ti-select-item ${opt.value === value ? "is-selected" : ""} ${index === highlight ? "is-highlighted" : ""}`}
+              onPointerMove={(event) => { if (event.pointerType === "mouse") setHighlight(index); }}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => choose(index)}
+            >
+              <span>{opt.label}</span>
+              {opt.value === value && <Check size={12} className="ti-select-check" />}
+            </div>
+          ))}
         </div>
       )}
     </div>

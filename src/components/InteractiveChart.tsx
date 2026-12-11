@@ -1,4 +1,8 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { getDs } from "../sdk";
+import { ChartPoint } from "./ChartPoint";
+import { useChartPointer } from "./useChartPointer";
+import { LINE_COLORS } from "../utils/seriesPalette";
 import {
   buildScrollingSpline,
   buildSmoothSeries,
@@ -8,6 +12,7 @@ import {
 } from "../utils/spline";
 
 interface ChartSeriesItem {
+  id?: string;
   label: string;
   color: string;
   data: (number | null)[] | null | undefined;
@@ -16,6 +21,13 @@ interface ChartSeriesItem {
 interface InteractiveChartProps {
   series: ChartSeriesItem[];
   timestamps?: number[];
+  /** A new time window, measurement or grouping changes the view as a whole. */
+  selectionKey?: string;
+  /** Empty shows the overview. Editing an existing comparison only affects its changed lines. */
+  selectedSeriesIds?: readonly string[];
+  /** Keep selection history when the visible lines have no samples. */
+  emptyState?: ReactNode;
+  revealOnMount?: boolean;
   viewWidth?: number;
   height?: number;
   maxFixed?: number;
@@ -28,6 +40,7 @@ interface InteractiveChartProps {
 }
 
 interface NormalizedSeries extends ChartSeriesItem {
+  id: string;
   arr: (number | null)[];
   latest: number | null;
 }
@@ -35,7 +48,6 @@ interface NormalizedSeries extends ChartSeriesItem {
 interface MorphState {
   initialized: boolean;
   active: boolean;
-  startAt: number;
   durationMs: number;
   slideMode: boolean;
   slideShift: number;
@@ -52,8 +64,6 @@ interface MorphState {
   curMap: Map<string, (number | null)[]>;
   slideCombinedMap: Map<string, (number | null)[]>;
   prevTimestamps: number[];
-  lastTopTick: string;
-  lastMidTick: string;
 }
 
 function toNormalizedSeries(
@@ -77,16 +87,6 @@ function interpScale(from: number, to: number, ease: number): number {
     }
   }
   return from + (to - from) * ease;
-}
-
-function formatAxisTime(ms: number): string {
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) return "";
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mi = String(d.getMinutes()).padStart(2, "0");
-  return `${mm}-${dd} ${hh}:${mi}`;
 }
 
 function isFiniteNum(v: number | null | undefined): v is number {
@@ -163,8 +163,10 @@ function sameSeriesValues(
   if (Math.abs(prevYMax - nextYMax) > 1e-6) return false;
   if (Math.abs(prevYExp - nextYExp) > 1e-6) return false;
   if (prevMap.size !== norm.length) return false;
+  const orderedIds = prevMap.keys();
   for (const s of norm) {
-    const prev = prevMap.get(s.label);
+    if (orderedIds.next().value !== s.id) return false;
+    const prev = prevMap.get(s.id);
     if (!prev || prev.length !== s.arr.length) return false;
     for (let i = 0; i < prev.length; i++) {
       if (prev[i] !== s.arr[i]) return false;
@@ -176,6 +178,10 @@ function sameSeriesValues(
 export const InteractiveChart = memo(function InteractiveChart({
   series,
   timestamps,
+  selectionKey,
+  selectedSeriesIds,
+  emptyState,
+  revealOnMount = false,
   viewWidth = 520,
   height = 132,
   maxFixed,
@@ -186,14 +192,16 @@ export const InteractiveChart = memo(function InteractiveChart({
   yExponent = 1,
 }: InteractiveChartProps) {
   const uid = useId().replace(/:/g, "");
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
+  const plotRef = useRef<SVGGElement>(null);
+  const focused = Boolean(selectedSeriesIds?.length);
+  const previousView = useRef({ selectionKey, focused });
+  const hasDrawnData = useRef(false);
   const areaRefs = useRef<(SVGPathElement | null)[]>([]);
   const lineRefs = useRef<(SVGPathElement | null)[]>([]);
-  const bloomRef = useRef<SVGPathElement | null>(null);
-  const endRingRef = useRef<SVGCircleElement | null>(null);
-  const endDotRefs = useRef<(SVGCircleElement | null)[]>([]);
+  const bloomRefs = useRef<(SVGPathElement | null)[]>([]);
+  const endDotRefs = useRef<(SVGSVGElement | null)[]>([]);
+  const hoverDotRefs = useRef<(SVGSVGElement | null)[]>([]);
   const yTopRef = useRef<HTMLSpanElement | null>(null);
   const yMidRef = useRef<HTMLSpanElement | null>(null);
 
@@ -206,7 +214,7 @@ export const InteractiveChart = memo(function InteractiveChart({
     let maxFound: number | null = null;
     let maxLen = timestamps?.length ?? 0;
 
-    const normalized: NormalizedSeries[] = series.map((s) => {
+    const normalized: NormalizedSeries[] = series.map((s, index) => {
       const arr = s.data ?? [];
       if (arr.length > maxLen) maxLen = arr.length;
       let latest: number | null = null;
@@ -217,7 +225,7 @@ export const InteractiveChart = memo(function InteractiveChart({
           latest = v;
         }
       }
-      return { ...s, arr, latest };
+      return { ...s, id: s.id ?? String(index), arr, latest };
     });
 
     const scaleMax =
@@ -231,18 +239,30 @@ export const InteractiveChart = memo(function InteractiveChart({
     };
   }, [series, timestamps, maxFixed, minScale]);
 
+  // Keep keyed paths and endpoints alive long enough to fade out. A quick
+  // re-selection reverses the same layer's opacity transition.
+  const seriesIds = JSON.stringify(norm.map((item) => item.id));
+  const [retained, setRetained] = useState(norm);
+  const entering = useMemo(() => new Set(norm.filter((item) => !retained.some((old) => old.id === item.id)).map((item) => item.id)), [seriesIds]);
+  const layers = [...norm, ...retained.filter((item) => !norm.some((active) => active.id === item.id))];
+  // Selection order can change without changing a line. Keep its visual weight tied to its palette slot.
+  const emphasizedId = (selectedSeriesIds ? layers.find((line) => line.color === LINE_COLORS[0]) : layers[0])?.id;
+  const drawingLayers = layers.map((line, index) => ({ line, index }));
+  if (selectedSeriesIds) {
+    // Coincident lines and points should also keep their relative paint order.
+    drawingLayers.sort((a, b) => LINE_COLORS.indexOf(a.line.color) - LINE_COLORS.indexOf(b.line.color));
+  }
+
+  const pointer = useChartPointer(pointCount, "point", JSON.stringify([selectionKey, selectedSeriesIds]));
+  const hoverIdx = pointer.selected;
+  const hoverIndex = useRef(hoverIdx);
+  hoverIndex.current = hoverIdx;
+
   const fmt = useCallback(
     (v: number | null | undefined) =>
       v == null ? "—" : formatVal ? formatVal(v) : `${Math.round(v)}%`,
     [formatVal],
   );
-
-  const initialTopTickRef = useRef<string | null>(null);
-  const initialMidTickRef = useRef<string | null>(null);
-  if (initialTopTickRef.current === null) {
-    initialTopTickRef.current = fmt(yMax);
-    initialMidTickRef.current = fmt(invertNormalizedY(0.5, 0, yMax, yExponent));
-  }
 
   const normRef = useRef(norm);
   normRef.current = norm;
@@ -250,7 +270,6 @@ export const InteractiveChart = memo(function InteractiveChart({
   const animRef = useRef<MorphState>({
     initialized: false,
     active: false,
-    startAt: 0,
     durationMs: 480,
     slideMode: false,
     slideShift: 0,
@@ -267,9 +286,28 @@ export const InteractiveChart = memo(function InteractiveChart({
     curMap: new Map(),
     slideCombinedMap: new Map(),
     prevTimestamps: [],
-    lastTopTick: initialTopTickRef.current ?? "",
-    lastMidTick: initialMidTickRef.current ?? "",
   });
+
+  useLayoutEffect(() => {
+    const active = normRef.current;
+    const ids = new Set(active.map((item) => item.id));
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setRetained(active);
+      return;
+    }
+    setRetained((last) => [...active, ...last.filter((item) => !ids.has(item.id))]);
+    const timer = window.setTimeout(() => {
+      setRetained(active);
+      const state = animRef.current;
+      for (const id of state.curNormMap.keys()) {
+        if (!ids.has(id)) {
+          state.curMap.delete(id);
+          state.curNormMap.delete(id);
+        }
+      }
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [seriesIds]);
 
   const paintAtEase = useCallback(
     (ease: number) => {
@@ -281,29 +319,27 @@ export const InteractiveChart = memo(function InteractiveChart({
       st.curYExp = curExp;
 
       const topText = fmt(curY);
-      if (yTopRef.current && topText !== st.lastTopTick) {
-        st.lastTopTick = topText;
+      if (yTopRef.current && topText !== yTopRef.current.textContent) {
         yTopRef.current.textContent = topText;
       }
       const midText = fmt(invertNormalizedY(0.5, 0, curY, curExp));
-      if (yMidRef.current && midText !== st.lastMidTick) {
-        st.lastMidTick = midText;
+      if (yMidRef.current && midText !== yMidRef.current.textContent) {
         yMidRef.current.textContent = midText;
       }
 
       for (let idx = 0; idx < curSeries.length; idx++) {
         const s = curSeries[idx];
-        const targetArr = st.targetMap.get(s.label) ?? s.arr;
+        const targetArr = st.targetMap.get(s.id) ?? s.arr;
         let spline: SplineResult = { line: "", area: "", endPt: null };
 
         if (targetArr.length > 0) {
           if (st.slideMode && ease < 1) {
-            const combined = st.slideCombinedMap.get(s.label);
+            const combined = st.slideCombinedMap.get(s.id);
             if (combined && combined.length === targetArr.length + st.slideShift) {
               const allFinite = combined.every(isFiniteNum);
               const sampled = sampleShiftedNullable(combined, targetArr.length, st.slideShift * ease);
-              st.curMap.set(s.label, sampled);
-              st.curNormMap.set(s.label, toNormalizedSeries(sampled, curY, curExp));
+              st.curMap.set(s.id, sampled);
+              st.curNormMap.set(s.id, toNormalizedSeries(sampled, curY, curExp));
 
               if (allFinite && combined.length >= 2) {
                 spline = buildScrollingSpline(combined as number[], {
@@ -330,9 +366,9 @@ export const InteractiveChart = memo(function InteractiveChart({
             }
           } else {
             const targetNorm =
-              st.targetNormMap.get(s.label) ??
+              st.targetNormMap.get(s.id) ??
               toNormalizedSeries(targetArr, st.targetYMax, st.targetYExp);
-            const fromNorm = st.fromNormMap.get(s.label);
+            const fromNorm = st.fromNormMap.get(s.id);
             let frameNorm: (number | null)[];
             if (ease >= 1 || !fromNorm || fromNorm.length !== targetNorm.length) {
               frameNorm = targetNorm;
@@ -346,13 +382,13 @@ export const InteractiveChart = memo(function InteractiveChart({
                 } else if (isFiniteNum(fv)) {
                   frameNorm[i] = fv + (tv - fv) * ease;
                 } else {
-                  frameNorm[i] = tv * ease;
+                  frameNorm[i] = tv;
                 }
               }
             }
-            st.curNormMap.set(s.label, frameNorm);
+            st.curNormMap.set(s.id, frameNorm);
             if (ease >= 1) {
-              st.curMap.set(s.label, targetArr);
+              st.curMap.set(s.id, targetArr);
             }
             // Symmetric screen-Y spline interpolation: switching latency <-> loss glides identically both ways
             spline = buildSmoothSeries(frameNorm, {
@@ -366,73 +402,73 @@ export const InteractiveChart = memo(function InteractiveChart({
             });
           }
         } else {
-          st.curMap.set(s.label, []);
-          st.curNormMap.set(s.label, []);
+          st.curMap.set(s.id, []);
+          st.curNormMap.set(s.id, []);
         }
 
         const areaEl = areaRefs.current[idx];
         if (areaEl) areaEl.setAttribute("d", spline.area);
         const lineEl = lineRefs.current[idx];
         if (lineEl) lineEl.setAttribute("d", spline.line);
-        if (idx === 0 && bloomRef.current) {
-          bloomRef.current.setAttribute("d", spline.line);
-        }
+        const bloomEl = bloomRefs.current[idx];
+        if (bloomEl) bloomEl.setAttribute("d", spline.line);
 
+        const hoverDot = hoverDotRefs.current[idx];
+        const sample = hoverIndex.current;
+        const hoverValue = sample === null ? null : st.curNormMap.get(s.id)?.[sample];
+        if (hoverDot && isFiniteNum(hoverValue)) {
+          const y = viewHeight - padBottom - hoverValue * plotHeight;
+          hoverDot.setAttribute("y", `${100 * y / viewHeight}%`);
+        }
         const dotEl = endDotRefs.current[idx];
-        if (spline.endPt) {
-          const xStr = spline.endPt.x.toFixed(2);
-          const yStr = spline.endPt.y.toFixed(2);
-          if (dotEl) {
-            dotEl.setAttribute("cx", xStr);
-            dotEl.setAttribute("cy", yStr);
-            dotEl.setAttribute("opacity", "1");
+        if (dotEl) {
+          dotEl.setAttribute("visibility", spline.endPt ? "visible" : "hidden");
+          if (spline.endPt) {
+            dotEl.setAttribute("x", `${100 * spline.endPt.x / viewWidth}%`);
+            dotEl.setAttribute("y", `${100 * spline.endPt.y / viewHeight}%`);
           }
-          if (idx === 0 && endRingRef.current) {
-            endRingRef.current.setAttribute("cx", xStr);
-            endRingRef.current.setAttribute("cy", yStr);
-            endRingRef.current.setAttribute("opacity", "1");
-          }
-        } else {
-          if (dotEl) dotEl.setAttribute("opacity", "0");
-          if (idx === 0 && endRingRef.current) endRingRef.current.setAttribute("opacity", "0");
         }
       }
     },
-    [fmt, padBottom, padTop, viewHeight, viewWidth, yExponent],
+    [fmt, padBottom, padTop, plotHeight, viewHeight, viewWidth],
   );
 
   const rafRef = useRef<number>(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const st = animRef.current;
     const nextT = timestamps ?? [];
+    const selectionChanged = previousView.current.selectionKey !== selectionKey || previousView.current.focused !== focused;
+    previousView.current = { selectionKey, focused };
 
-    // While a new time range is loading (all series.data are null/undefined), hold the previous
-    // rendered curve on screen so switching ranges morphs seamlessly instead of flashing blank.
-    if (st.initialized && norm.length > 0 && norm.every((s) => s.data == null)) {
-      return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (truePeak !== null && !hasDrawnData.current) {
+      hasDrawnData.current = true;
+      if (revealOnMount && !reducedMotion) {
+        plotRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], {
+          duration: 220, easing: "ease-out",
+        });
+      }
     }
 
     if (
       st.initialized &&
       sameSeriesValues(st.targetMap, norm, st.targetYMax, yMax, st.targetYExp, yExponent)
     ) {
+      st.prevTimestamps = nextT;
       return;
     }
-
-    const reducedMotion = Boolean(
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
-    );
 
     const nextTargetMap = new Map<string, (number | null)[]>();
     const nextTargetNormMap = new Map<string, (number | null)[]>();
     for (const s of norm) {
       const cloned = s.arr.slice();
-      nextTargetMap.set(s.label, cloned);
-      nextTargetNormMap.set(s.label, toNormalizedSeries(cloned, yMax, yExponent));
+      nextTargetMap.set(s.id, cloned);
+      nextTargetNormMap.set(s.id, toNormalizedSeries(cloned, yMax, yExponent));
     }
 
-    if (!st.initialized || reducedMotion) {
+    if (!st.initialized || reducedMotion || truePeak === null) {
+      cancelAnimationFrame(rafRef.current);
       st.initialized = true;
       st.active = false;
       st.slideMode = false;
@@ -454,14 +490,15 @@ export const InteractiveChart = memo(function InteractiveChart({
       return;
     }
 
-    const shift = detectTimeShift(st.prevTimestamps, nextT);
+    const seriesChanged = st.targetMap.size !== norm.length || norm.some((s) => !st.targetMap.has(s.id));
+    const shift = selectionChanged || seriesChanged ? 0 : detectTimeShift(st.prevTimestamps, nextT);
     const sameExp = Math.abs(st.curYExp - yExponent) < 1e-6;
     const canSlide =
-      sameExp &&
+      sameExp && (!st.active || st.slideMode) &&
       shift > 0 &&
       norm.length > 0 &&
       norm.every((s) => {
-        const cur = st.curMap.get(s.label);
+        const cur = st.curMap.get(s.id);
         return cur != null && cur.length === s.arr.length;
       });
 
@@ -479,8 +516,8 @@ export const InteractiveChart = memo(function InteractiveChart({
       st.durationMs = Math.min(760, 560 + shift * 80);
       const combinedMap = new Map<string, (number | null)[]>();
       for (const s of norm) {
-        const cur = st.curMap.get(s.label) ?? s.arr;
-        combinedMap.set(s.label, [...cur, ...s.arr.slice(s.arr.length - shift)]);
+        const cur = st.curMap.get(s.id) ?? s.arr;
+        combinedMap.set(s.id, [...cur, ...s.arr.slice(s.arr.length - shift)]);
       }
       st.slideCombinedMap = combinedMap;
     } else {
@@ -490,24 +527,22 @@ export const InteractiveChart = memo(function InteractiveChart({
       st.slideCombinedMap = new Map();
       const nextFromNormMap = new Map<string, (number | null)[]>();
       for (const s of norm) {
-        const curNorm = st.curNormMap.get(s.label);
+        const curNorm = st.curNormMap.get(s.id);
         if (curNorm && curNorm.length > 0) {
-          nextFromNormMap.set(s.label, resampleNullable(curNorm, s.arr.length));
+          nextFromNormMap.set(s.id, resampleNullable(curNorm, s.arr.length));
         } else {
-          // Newly added series rises smoothly from the baseline instead of popping in
-          nextFromNormMap.set(
-            s.label,
-            s.arr.map((v) => (isFiniteNum(v) ? 0 : null)),
-          );
+          // A new line fades in at its own measured values.
+          nextFromNormMap.set(s.id, nextTargetNormMap.get(s.id)!);
         }
       }
       st.fromNormMap = nextFromNormMap;
     }
 
-    st.startAt = performance.now();
     st.active = true;
 
     cancelAnimationFrame(rafRef.current);
+    let elapsed = 0;
+    let previousFrame: number | undefined;
     const tick = (now: number) => {
       if (!st.active) return;
       if (document.hidden) {
@@ -520,7 +555,12 @@ export const InteractiveChart = memo(function InteractiveChart({
         return;
       }
 
-      const rawP = Math.min(1, Math.max(0, (now - st.startAt) / st.durationMs));
+      // Expensive layout can delay the first frame of a newly selected time window.
+      // Advance from rendered frames so that a delayed callback cannot skip the morph.
+      const delta = previousFrame === undefined ? 0 : now - previousFrame;
+      elapsed += selectionChanged || seriesChanged ? Math.min(delta, st.durationMs / 4) : delta;
+      previousFrame = now;
+      const rawP = Math.min(1, elapsed / st.durationMs);
       // Smooth symmetric exponential-feel ease-out curve
       const ease = 1 - Math.pow(1 - rawP, 3.6);
       paintAtEase(ease);
@@ -539,7 +579,7 @@ export const InteractiveChart = memo(function InteractiveChart({
 
     paintAtEase(0);
     rafRef.current = requestAnimationFrame(tick);
-  }, [norm, timestamps, yMax, yExponent, paintAtEase]);
+  }, [norm, timestamps, yMax, yExponent, truePeak, paintAtEase, selectionKey, focused, revealOnMount]);
 
   useEffect(() => {
     return () => {
@@ -547,38 +587,24 @@ export const InteractiveChart = memo(function InteractiveChart({
     };
   }, []);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (pointCount < 2 || !wrapRef.current) return;
-    const rect = wrapRef.current.getBoundingClientRect();
-    const rel = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-    const idx = Math.round(rel * (pointCount - 1));
-    setHoverIdx(idx);
-  };
-
-  const handlePointerLeave = () => setHoverIdx(null);
-
-  const hoverPct = hoverIdx != null && pointCount > 1 ? (hoverIdx / (pointCount - 1)) * 100 : null;
-  const hoverX =
-    hoverIdx != null && pointCount > 1 ? (hoverIdx / (pointCount - 1)) * viewWidth : null;
+  const hoverPct = hoverIdx != null ? (hoverIdx / Math.max(1, pointCount - 1)) * 100 : null;
   const hoverTime =
     hoverIdx != null && timestamps && timestamps[hoverIdx] != null
-      ? formatAxisTime(timestamps[hoverIdx])
+      ? getDs().format.dateTime(timestamps[hoverIdx] / 1000, "datetime").text
       : "";
 
+  if (truePeak === null && emptyState != null) return emptyState;
+
   return (
-    <div className={`chart-box ${compact ? "is-compact" : ""}`}>
+    <div className={`chart-box ${compact ? "is-compact" : ""}`} data-selectable-series={selectedSeriesIds ? true : undefined}>
       <div className="chart-legend-row">
-        {norm.map((c) => {
-          const val =
-            hoverIdx != null && c.arr[hoverIdx] != null ? c.arr[hoverIdx] : c.latest;
-          return (
-            <span key={c.label} className="chart-leg-item" style={{ color: c.color }}>
-              <span className="chart-leg-swatch" style={{ background: c.color }} />
-              <span>{c.label}</span>
-              <strong>{fmt(val)}</strong>
-            </span>
-          );
-        })}
+        {norm.map((c) => (
+          <span key={c.id} className="chart-leg-item" style={{ color: c.color }}>
+            <span className="chart-leg-swatch" style={{ background: c.color }} />
+            <span className="chart-leg-label" title={c.label}>{c.label}</span>
+            <strong>{fmt(c.latest)}</strong>
+          </span>
+        ))}
         {truePeak != null && (
           <span className="chart-leg-peak">
             {peakLabel} {fmt(truePeak)}
@@ -587,207 +613,138 @@ export const InteractiveChart = memo(function InteractiveChart({
       </div>
 
       <div
-        ref={wrapRef}
+        ref={pointer.ref}
         className="chart-plot-interactive"
-        onPointerMove={handlePointerMove}
-        onPointerLeave={handlePointerLeave}
+        role="group"
+        aria-label="历史曲线，可用左右方向键读取采样"
+        {...pointer.handlers}
       >
         {/* Whisper-subtle Y-axis reference scale marks */}
-        <span ref={yTopRef} className="chart-y-tick is-top" aria-hidden="true">
-          {initialTopTickRef.current}
-        </span>
-        <span ref={yMidRef} className="chart-y-tick is-mid" aria-hidden="true">
-          {initialMidTickRef.current}
-        </span>
+        <span ref={yTopRef} className="chart-y-tick is-top" aria-hidden="true" />
+        <span ref={yMidRef} className="chart-y-tick is-mid" aria-hidden="true" />
 
         <svg
-          viewBox={`0 0 ${viewWidth} ${viewHeight}`}
           width="100%"
           height={height}
-          preserveAspectRatio="none"
           className="chart-svg-hdr"
         >
-          <defs>
-            <clipPath id={`cClip-${uid}`}>
-              <rect x="0" y="-8" width={viewWidth} height={viewHeight + 16} />
-            </clipPath>
-            {norm.map((c, idx) => (
-              <linearGradient
-                key={c.label}
-                id={`cGrad-${uid}-${idx}`}
-                gradientUnits="userSpaceOnUse"
-                x1="0"
-                y1={padTop}
-                x2="0"
-                y2={viewHeight - padBottom}
-              >
-                <stop offset="0%" stopColor={c.color} stopOpacity={idx === 0 ? "0.24" : "0.12"} />
-                <stop offset="68%" stopColor={c.color} stopOpacity={idx === 0 ? "0.05" : "0.02"} />
-                <stop offset="100%" stopColor={c.color} stopOpacity="0" />
-              </linearGradient>
-            ))}
-          </defs>
+          <svg viewBox={`0 0 ${viewWidth} ${viewHeight}`} width="100%" height="100%" preserveAspectRatio="none" overflow="visible">
+            <defs>
+              <clipPath id={`cClip-${uid}`}>
+                <rect x="0" y="-8" width={viewWidth} height={viewHeight + 16} />
+              </clipPath>
+              {layers.map((c, idx) => (
+                <linearGradient
+                  key={c.id}
+                  id={`cGrad-${uid}-${idx}`}
+                  gradientUnits="userSpaceOnUse"
+                  x1="0"
+                  y1={padTop}
+                  x2="0"
+                  y2={viewHeight - padBottom}
+                >
+                  <stop offset="0%" stopColor={c.color} stopOpacity={c.id === emphasizedId ? "0.24" : "0.12"} />
+                  <stop offset="68%" stopColor={c.color} stopOpacity={c.id === emphasizedId ? "0.05" : "0.02"} />
+                  <stop offset="100%" stopColor={c.color} stopOpacity="0" />
+                </linearGradient>
+              ))}
+            </defs>
 
-          {/* Ultra-fine precision guide lines */}
-          <line
-            x1="0"
-            y1={padTop}
-            x2={viewWidth}
-            y2={padTop}
-            stroke="var(--chart-grid)"
-            strokeWidth="0.75"
-            strokeDasharray="2 5"
-            vectorEffect="non-scaling-stroke"
-          />
-          <line
-            x1="0"
-            y1={padTop + plotHeight * 0.5}
-            x2={viewWidth}
-            y2={padTop + plotHeight * 0.5}
-            stroke="var(--chart-grid)"
-            strokeWidth="0.75"
-            strokeDasharray="2 5"
-            vectorEffect="non-scaling-stroke"
-          />
-          <line
-            x1="0"
-            y1={viewHeight - padBottom}
-            x2={viewWidth}
-            y2={viewHeight - padBottom}
-            stroke="var(--chart-grid)"
-            strokeWidth="0.85"
-            vectorEffect="non-scaling-stroke"
-          />
+            {/* Ultra-fine precision guide lines */}
+            <line
+              x1="0"
+              y1={padTop}
+              x2={viewWidth}
+              y2={padTop}
+              stroke="var(--chart-grid)"
+              strokeWidth="0.75"
+              strokeDasharray="2 5"
+              vectorEffect="non-scaling-stroke"
+            />
+            <line
+              x1="0"
+              y1={padTop + plotHeight * 0.5}
+              x2={viewWidth}
+              y2={padTop + plotHeight * 0.5}
+              stroke="var(--chart-grid)"
+              strokeWidth="0.75"
+              strokeDasharray="2 5"
+              vectorEffect="non-scaling-stroke"
+            />
+            <line
+              x1="0"
+              y1={viewHeight - padBottom}
+              x2={viewWidth}
+              y2={viewHeight - padBottom}
+              stroke="var(--chart-grid)"
+              strokeWidth="0.85"
+              vectorEffect="non-scaling-stroke"
+            />
 
-          <g clipPath={`url(#cClip-${uid})`}>
-            {norm.map((c, idx) => (
-              <path
-                key={`a-${c.label}`}
-                ref={(el) => {
-                  areaRefs.current[idx] = el;
-                }}
-                fill={`url(#cGrad-${uid}-${idx})`}
-              />
-            ))}
-
-            {/* Render secondary series underneath, primary series (idx 0) solid on top */}
-            {norm.map((c, idx) =>
-              idx === 0 ? null : (
-                <path
-                  key={`p-${c.label}`}
-                  ref={(el) => {
-                    lineRefs.current[idx] = el;
-                  }}
-                  fill="none"
-                  stroke={c.color}
-                  strokeWidth="1.5"
-                  opacity="0.92"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+          </svg>
+          <g ref={plotRef} className={revealOnMount && truePeak !== null ? "chart-reveal" : undefined}>
+            <svg viewBox={`0 0 ${viewWidth} ${viewHeight}`} width="100%" height="100%" preserveAspectRatio="none" overflow="visible">
+              <g clipPath={`url(#cClip-${uid})`}>
+                {drawingLayers.map(({ line: c, index: idx }) => (
+                  <path key={c.id} className="chart-series-layer" data-entering={entering.has(c.id) || undefined} data-exiting={idx >= norm.length || undefined}
+                    ref={(el) => { areaRefs.current[idx] = el; }} fill={`url(#cGrad-${uid}-${idx})`} />
+                ))}
+                {drawingLayers.map(({ line: c, index: idx }) => (
+                  <g key={c.id} className="chart-series-layer" data-entering={entering.has(c.id) || undefined} data-exiting={idx >= norm.length || undefined}>
+                    {c.id === emphasizedId && <path ref={(el) => { bloomRefs.current[idx] = el; }} fill="none" stroke={c.color} strokeOpacity=".22"
+                      strokeWidth="4.6" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
+                    <path ref={(el) => { lineRefs.current[idx] = el; }} fill="none" stroke={c.color}
+                      strokeWidth={c.id === emphasizedId ? "1.85" : "1.5"} strokeOpacity={c.id === emphasizedId ? "1" : ".92"}
+                      strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+                  </g>
+                )).reverse()}
+              </g>
+            </svg>
+            <g className={`chart-end-group ${hoverPct != null ? "is-hidden" : ""}`}>
+              {drawingLayers.map(({ line: c, index: idx }) => (
+                <g key={c.id} className="chart-series-layer" data-entering={entering.has(c.id) || undefined} data-exiting={idx >= norm.length || undefined}>
+                  <ChartPoint className="chart-end-dot" color={c.color} pulse={c.id === emphasizedId}
+                    ref={(el) => { endDotRefs.current[idx] = el; }} />
+                </g>
+              ))}
+            </g>
+            {hoverPct != null && hoverIdx != null && (
+              <>
+                <line
+                  x1={`${hoverPct}%`}
+                  y1={`${100 * padTop / viewHeight}%`}
+                  x2={`${hoverPct}%`}
+                  y2={`${100 * (viewHeight - padBottom) / viewHeight}%`}
+                  stroke="var(--chart-cursor)"
+                  strokeWidth="1"
+                  strokeDasharray="2 3"
                   vectorEffect="non-scaling-stroke"
                 />
-              ),
-            )}
-
-            {/* Soft optical bloom pass on primary series */}
-            {norm[0] && (
-              <path
-                ref={bloomRef}
-                fill="none"
-                stroke={norm[0].color}
-                strokeOpacity="0.22"
-                strokeWidth="4.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                vectorEffect="non-scaling-stroke"
-              />
-            )}
-
-            {norm[0] && (
-              <path
-                key={`p-${norm[0].label}`}
-                ref={(el) => {
-                  lineRefs.current[0] = el;
-                }}
-                fill="none"
-                stroke={norm[0].color}
-                strokeWidth="1.85"
-                opacity="1"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                vectorEffect="non-scaling-stroke"
-              />
+                {norm.map((c, idx) => {
+                  const value = c.arr[hoverIdx];
+                  if (!isFiniteNum(value)) return null;
+                  const drawn = animRef.current.curNormMap.get(c.id)?.[hoverIdx];
+                  const y = viewHeight - padBottom - (drawn ?? normalizeY(value, 0, yMax, yExponent)) * plotHeight;
+                  return (
+                    <ChartPoint key={c.id} className="chart-hover-point" color={c.color}
+                      ref={(el) => { hoverDotRefs.current[idx] = el; }}
+                      x={`${hoverPct}%`} y={`${100 * y / viewHeight}%`} />
+                  );
+                })}
+              </>
             )}
           </g>
-
-          <g className={`chart-end-group ${hoverX != null ? "is-hidden" : ""}`}>
-            {norm.map((c, idx) => (
-              <g key={`e-${c.label}`}>
-                {idx === 0 && (
-                  <circle
-                    ref={endRingRef}
-                    r="5.5"
-                    fill={c.color}
-                    fillOpacity="0.2"
-                    className="cw-beacon-ring"
-                  />
-                )}
-                <circle
-                  ref={(el) => {
-                    endDotRefs.current[idx] = el;
-                  }}
-                  r={idx === 0 ? "2.8" : "2.3"}
-                  fill={c.color}
-                  stroke="var(--chart-dot-stroke)"
-                  strokeWidth="1.2"
-                  className="chart-end-dot"
-                />
-              </g>
-            ))}
-          </g>
-
-          {hoverX != null && (
-            <>
-              <line
-                x1={hoverX}
-                y1={padTop}
-                x2={hoverX}
-                y2={viewHeight - padBottom}
-                stroke="var(--chart-cursor)"
-                strokeWidth="1"
-                strokeDasharray="2 3"
-                vectorEffect="non-scaling-stroke"
-              />
-              {norm.map((c) => {
-                const v = hoverIdx != null ? c.arr[hoverIdx] : null;
-                if (!isFiniteNum(v)) return null;
-                const y = viewHeight - padBottom - normalizeY(v, 0, yMax, yExponent) * plotHeight;
-                return (
-                  <g key={`h-${c.label}`}>
-                    <circle cx={hoverX} cy={y} r="6.2" fill={c.color} fillOpacity="0.18" />
-                    <circle
-                      cx={hoverX}
-                      cy={y}
-                      r="3.2"
-                      fill="var(--chart-dot-stroke)"
-                      stroke={c.color}
-                      strokeWidth="1.75"
-                    />
-                  </g>
-                );
-              })}
-            </>
-          )}
         </svg>
 
         {hoverIdx != null && hoverPct != null && (
           <div
+            role="status"
             className={`chart-tooltip ${hoverPct > 68 ? "is-left" : ""}`}
-            style={{ left: `${hoverPct}%` }}
+            style={{ "--chart-point": `${hoverPct}%` } as CSSProperties}
           >
             {hoverTime && <div className="chart-tip-time">{hoverTime}</div>}
             {norm.map((c) => (
-              <div key={c.label} className="chart-tip-row">
+              <div key={c.id} className="chart-tip-row">
                 <span className="chart-tip-dot" style={{ background: c.color }} />
                 <span className="chart-tip-lbl">{c.label}</span>
                 <strong style={{ color: c.color }}>{fmt(c.arr[hoverIdx])}</strong>

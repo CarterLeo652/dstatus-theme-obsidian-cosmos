@@ -1,5 +1,5 @@
 import { ArrowDown, RotateCcw } from "lucide-react";
-import { memo, useRef, type CSSProperties, type PointerEvent } from "react";
+import { memo, useRef, type CSSProperties, type MouseEvent, type PointerEvent } from "react";
 import type {
   HomeNetworkMode,
   NetworkView,
@@ -10,9 +10,11 @@ import type {
 import { getDs } from "../sdk";
 import { useFlipGrid } from "../utils/flipGrid";
 import { loadTone, pingTone } from "../utils/metrics";
+import { formatNodeHealthReason, visibleNodeHealthReasons } from "../utils/nodeHealth";
 import { useScrollReveal } from "../utils/scrollReveal";
+import { CardNetwork } from "./CardNetwork";
 import { RegionFlag } from "./RegionFlag";
-import { SmoothBar, SmoothMeter, SmoothSparkline, SmoothValue, type FluidTone } from "./SmoothTelemetry";
+import { MetricValue, SmoothBar, SmoothMeter, type FluidTone } from "./SmoothTelemetry";
 
 function toFluidTone(
   tone: "good" | "warn" | "bad",
@@ -57,6 +59,12 @@ function getVisibleTags(node: NodeView, tagsVisible: boolean) {
     : node.tags.filter((t) => t.kind === "purchase").slice(0, 2);
 }
 
+function openNodeFromClick(event: MouseEvent<HTMLElement>, sid: string, onOpenNode: (sid: string) => void) {
+  if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  onOpenNode(sid);
+}
+
 function handleCardPointerMove(e: PointerEvent<HTMLElement>) {
   const el = e.currentTarget;
   const rect = el.getBoundingClientRect();
@@ -68,6 +76,39 @@ function expiryToneClass(severity: NodeView["expiry"]["severity"]): string {
   if (severity === "critical") return "tone-bad";
   if (severity === "warn") return "tone-warn";
   return "";
+}
+
+function NodeSpeed({ value, prefix = "", className = "" }: {
+  value: NodeView["net"]["inSpeed"];
+  prefix?: string;
+  className?: string;
+}) {
+  const valid = value != null && Number.isFinite(value);
+  const speed = getDs().format.speed(valid ? Math.max(0, value) : null);
+  return (
+    <span className={`aura-node-speed ${className}`} data-placeholder={prefix + speed.placeholder.text}>
+      <span>{valid ? prefix + speed.text : "—"}</span>
+    </span>
+  );
+}
+
+function LossValue({ reading }: { reading?: Pick<NetworkView, "lossPct" | "lossSeverity"> }) {
+  const fm = getDs().format;
+  const severity = reading?.lossSeverity;
+  const tone = severity === "critical" ? "tone-bad" : severity === "warn" ? "tone-warn" : "";
+  return <span className={`aura-ping-loss ${tone}`} title="丢包率">{fm.loss(reading?.lossPct).text}</span>;
+}
+
+function NodeHealthLabel({ node, net, fields, showNetwork }: {
+  node: NodeView;
+  net?: NetworkView;
+  fields: ThemeConfig["home"]["fields"];
+  showNetwork: boolean;
+}) {
+  if (!node.online || node.health.level === "ok") return null;
+  const reason = visibleNodeHealthReasons(node, fields, showNetwork)[0];
+  const text = reason ? formatNodeHealthReason(reason, net) : getDs().format.state("health", node.health.level).text;
+  return <span className={`aura-node-health-label tone-${node.health.level === "critical" ? "bad" : "warn"}`} title={text}>{text}</span>;
 }
 
 const NodeCard = memo(function NodeCard({
@@ -102,14 +143,6 @@ const NodeCard = memo(function NodeCard({
   const memTone = loadTone(mem, node.memory?.severity);
   const diskTone = loadTone(disk, node.disk?.severity);
 
-  const latency = net?.latencyMs ?? null;
-  const loss = net?.lossPct ?? null;
-  const trend = net?.trend24h ?? [];
-  const sparkTone =
-    net?.unresponsive || (loss != null && loss >= 5)
-      ? "bad"
-      : pingTone(latency, net?.latencySeverity);
-
   const hasQuota =
     node.traffic.readState === "ok" &&
     (node.traffic.unlimited === true ||
@@ -134,31 +167,24 @@ const NodeCard = memo(function NodeCard({
       : "—"
     : null;
   const visibleTags = getVisibleTags(node, tagsVisible);
+  const visibleReasons = visibleNodeHealthReasons(node, fields, showNetwork);
 
   const healthHint =
     !node.online
       ? node.lastOnlineAt
-        ? `离线 · ${fm.offline(node.lastOnlineAt).text}`
+        ? fm.offline(node.lastOnlineAt).text
         : "节点离线"
-      : node.health.reasons.length > 0
-        ? node.health.reasons.map((r) => fm.healthReason(r).text).join(" / ")
-        : "在线运行";
+      : visibleReasons.length > 0
+        ? visibleReasons.map((r) => formatNodeHealthReason(r, net)).join(" / ")
+        : node.health.level === "ok" ? "在线运行" : fm.state("health", node.health.level).text;
 
   return (
     <article
       className={`aura-card ${node.online ? "" : "is-offline"}`}
       data-node-sid={node.sid}
       style={{ "--card-i": Math.min(index, 11) } as CSSProperties}
-      role="button"
-      tabIndex={0}
       onPointerMove={handleCardPointerMove}
-      onClick={() => onOpenNode(node.sid)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onOpenNode(node.sid);
-        }
-      }}
+      onClick={(event) => openNodeFromClick(event, node.sid, onOpenNode)}
     >
       <span className="aura-card-rail" aria-hidden="true" />
 
@@ -167,15 +193,14 @@ const NodeCard = memo(function NodeCard({
         <div className="aura-card-title-wrap">
           <div className="aura-card-title-row">
             <RegionFlag region={node.region} size={14} />
-            <span className="aura-card-name" title={node.name}>
+            <a className="aura-card-name" href={ds.router.href("node", { sid: node.sid })} title={node.name}>
               {node.name}
-            </span>
+            </a>
           </div>
-          {groupName && (
-            <div className="aura-card-meta" title={groupName}>
-              {groupName}
-            </div>
-          )}
+          <div className="aura-card-meta">
+            <NodeHealthLabel node={node} net={net} fields={fields} showNetwork={showNetwork} />
+            {groupName && <span className="aura-card-group" title={groupName}>{groupName}</span>}
+          </div>
         </div>
 
         <div className="aura-card-head-right">
@@ -199,20 +224,8 @@ const NodeCard = memo(function NodeCard({
       {/* Compact Speed + Uptime Hairline Band */}
       <div className="aura-net-well">
         <div className="aura-net-speeds">
-          <SmoothValue
-            value={node.net.inSpeed}
-            format={(v) => fm.speed(Math.max(0, v)).text}
-            prefix="↓ "
-            epsilon={0.5}
-            className="tone-gold"
-          />
-          <SmoothValue
-            value={node.net.outSpeed}
-            format={(v) => fm.speed(Math.max(0, v)).text}
-            prefix="↑ "
-            epsilon={0.5}
-            className="tone-ice"
-          />
+          <NodeSpeed value={node.net.inSpeed} prefix="↓ " className="tone-gold" />
+          <NodeSpeed value={node.net.outSpeed} prefix="↑ " className="tone-ice" />
         </div>
         <span className="aura-net-uptime" title="在线运行时长 / 距到期剩余时间">
           {fields.uptime
@@ -257,15 +270,14 @@ const NodeCard = memo(function NodeCard({
           <div className="aura-quota-row">
             <span>周期流量</span>
             <span className="aura-quota-nums">
-              <SmoothValue
+              <MetricValue
                 value={node.traffic.used}
-                format={(v) => fm.bytes(Math.max(0, v)).text}
-                epsilon={1}
+                format={(v) => fm.bytes(Math.max(0, v), node.traffic.unitBase).text}
               />
               {node.traffic.unlimited
                 ? " / 不限量"
                 : node.traffic.limit != null
-                  ? ` / ${fm.bytes(node.traffic.limit).text}`
+                  ? ` / ${fm.bytes(node.traffic.limit, node.traffic.unitBase).text}`
                   : ""}
             </span>
           </div>
@@ -279,47 +291,7 @@ const NodeCard = memo(function NodeCard({
         </div>
       )}
 
-      {/* Telemetry Footer */}
-      {showNetwork && (
-        <div className="aura-card-foot">
-          {netMode === "isp" && net?.isps?.length ? (
-            <div key="isp" className="aura-isp-grid cw-foot-swap">
-              {net.isps.map((isp) => (
-                <div key={isp.code} className="aura-isp-cell">
-                  <span className="aura-isp-name">{isp.isp}</span>
-                  <SmoothValue
-                    value={isp.latencyMs}
-                    format={(v) => fm.latency(Math.max(0, v)).text}
-                    epsilon={0.08}
-                    className={`aura-isp-ms tone-${pingTone(isp.latencyMs, isp.latencySeverity)}`}
-                  />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div key="agg" className="aura-ping-foot cw-foot-swap">
-              <div className="aura-ping-readout">
-                <SmoothValue
-                  value={latency}
-                  format={(v) => fm.latency(Math.max(0, v)).text}
-                  epsilon={0.08}
-                  className={`aura-ping-ms tone-${pingTone(latency, net?.latencySeverity)}`}
-                />
-                {fields.packetLoss && loss != null && (
-                  <SmoothValue
-                    value={loss}
-                    format={(v) => fm.loss(Math.max(0, v)).text}
-                    epsilon={0.05}
-                    className={`aura-ping-loss ${loss >= 5 ? "tone-bad" : ""}`}
-                  />
-                )}
-              </div>
-
-              <SmoothSparkline trend={trend} tone={sparkTone} />
-            </div>
-          )}
-        </div>
-      )}
+      {showNetwork && <CardNetwork net={net} mode={netMode} fields={fields} />}
     </article>
   );
 });
@@ -350,6 +322,7 @@ export const NodeGrid = memo(function NodeGrid({
   useFlipGrid(viewMode === "cards" ? gridRef : tbodyRef, orderKey, {
     dataAttr: "node-sid",
     resetKey: viewMode,
+    trackItemResizes: viewMode === "cards",
     moveDuration: 420,
     enterDuration: 380,
     staggerMs: 32,
@@ -382,17 +355,16 @@ export const NodeGrid = memo(function NodeGrid({
     return (
       <th
         className={`${sticky ? "aura-col-sticky" : ""} aura-th-sort ${active ? "is-sorted" : ""}`}
-        onClick={() => onSortColumn(key)}
+        aria-sort={active ? (sortDir === "asc" ? "ascending" : "descending") : undefined}
       >
-        <span className="aura-th-sort-inner">
+        <button type="button" className="aura-th-sort-inner" onClick={() => onSortColumn(key)}>
           <span>{label}</span>
-          {active && (
-            <ArrowDown
-              size={11}
-              className={`tone-gold cw-sort-arrow ${sortDir === "asc" ? "is-asc" : ""}`}
-            />
-          )}
-        </span>
+          <ArrowDown
+            size={11}
+            className={`tone-gold cw-sort-arrow ${active && sortDir === "asc" ? "is-asc" : ""}`}
+            aria-hidden="true"
+          />
+        </button>
       </th>
     );
   };
@@ -410,8 +382,10 @@ export const NodeGrid = memo(function NodeGrid({
               {renderSortTh("磁盘", "disk")}
               {renderSortTh("↓ 下行", "inSpeed")}
               {renderSortTh("↑ 上行", "outSpeed")}
-              {showNetwork &&
+              {showNetwork && fields.latency &&
                 renderSortTh(netMode === "isp" ? "三网延迟 (电/联/移)" : "综合延迟", "latency")}
+              {showNetwork && fields.packetLoss &&
+                renderSortTh(netMode === "isp" ? "三网丢包 (电/联/移)" : "综合丢包", "loss")}
               {renderSortTh("周期流量", "remainingTraffic")}
               {fields.uptime && renderSortTh("在线时长", "uptime")}
             </tr>
@@ -428,7 +402,7 @@ export const NodeGrid = memo(function NodeGrid({
                   key={node.sid}
                   data-node-sid={node.sid}
                   className="cw-signal-row"
-                  onClick={() => onOpenNode(node.sid)}
+                  onClick={(event) => openNodeFromClick(event, node.sid, onOpenNode)}
                 >
                   <td className="aura-col-sticky">
                     <div className="aura-td-node">
@@ -436,16 +410,19 @@ export const NodeGrid = memo(function NodeGrid({
                         <span className="cw-signal-core" />
                       </span>
                       <RegionFlag region={node.region} size={13} />
-                      <span className="aura-td-node-name" title={node.name}>
+                      <a className="aura-td-node-name" href={ds.router.href("node", { sid: node.sid })} title={node.name}>
                         {node.name}
-                      </span>
+                      </a>
                     </div>
                   </td>
 
-                  <td className="aura-td-mono">
-                    <span className={node.online ? "tone-good" : "tone-bad"}>
-                      {node.online ? "ONLINE" : "OFFLINE"}
-                    </span>
+                  <td className="aura-td-mono aura-td-health">
+                    <div className="aura-td-health-status">
+                      <span className={node.online ? "tone-good" : "tone-bad"}>
+                        {node.online ? "ONLINE" : "OFFLINE"}
+                      </span>
+                      <NodeHealthLabel node={node} net={net} fields={fields} showNetwork={showNetwork} />
+                    </div>
                   </td>
 
                   <td className="aura-td-mono">
@@ -455,10 +432,9 @@ export const NodeGrid = memo(function NodeGrid({
                         tone={toFluidTone(loadTone(cpu, node.cpu.severity), "gold")}
                         variant="table"
                       />
-                      <SmoothValue
+                      <MetricValue
                         value={cpu}
                         format={(v) => `${Math.round(v)}%`}
-                        epsilon={0.08}
                       />
                     </div>
                   </td>
@@ -470,57 +446,45 @@ export const NodeGrid = memo(function NodeGrid({
                         tone={toFluidTone(loadTone(mem, node.memory?.severity), "ice")}
                         variant="table"
                       />
-                      <SmoothValue
+                      <MetricValue
                         value={mem}
                         format={(v) => `${Math.round(v)}%`}
-                        epsilon={0.08}
                       />
                     </div>
                   </td>
 
                   <td className="aura-td-mono">
-                    <SmoothValue
+                    <MetricValue
                       value={disk}
                       format={(v) => `${Math.round(v)}%`}
-                      epsilon={0.08}
                     />
                   </td>
 
                   <td className="aura-td-mono tone-gold">
-                    <SmoothValue
-                      value={node.net.inSpeed}
-                      format={(v) => fm.speed(Math.max(0, v)).text}
-                      epsilon={0.5}
-                    />
+                    <NodeSpeed value={node.net.inSpeed} />
                   </td>
                   <td className="aura-td-mono tone-ice">
-                    <SmoothValue
-                      value={node.net.outSpeed}
-                      format={(v) => fm.speed(Math.max(0, v)).text}
-                      epsilon={0.5}
-                    />
+                    <NodeSpeed value={node.net.outSpeed} />
                   </td>
 
-                  {showNetwork && (
+                  {showNetwork && fields.latency && (
                     <td className="aura-td-mono">
                       <span key={netMode} className="cw-foot-swap" style={{ display: "inline-block" }}>
                         {netMode === "isp" && net?.isps?.length ? (
                           net.isps.map((isp, idx) => (
                             <span key={isp.code}>
                               {idx > 0 && <span className="tone-muted"> / </span>}
-                              <SmoothValue
+                              <MetricValue
                                 value={isp.latencyMs}
                                 format={(v) => fm.latency(Math.max(0, v)).text}
-                                epsilon={0.08}
                                 className={`tone-${pingTone(isp.latencyMs, isp.latencySeverity)}`}
                               />
                             </span>
                           ))
                         ) : (
-                          <SmoothValue
+                          <MetricValue
                             value={net?.latencyMs}
                             format={(v) => fm.latency(Math.max(0, v)).text}
-                            epsilon={0.08}
                             className={`tone-${pingTone(net?.latencyMs, net?.latencySeverity)}`}
                           />
                         )}
@@ -528,14 +492,26 @@ export const NodeGrid = memo(function NodeGrid({
                     </td>
                   )}
 
+                  {showNetwork && fields.packetLoss && (
+                    <td className="aura-td-mono">
+                      <span key={netMode} className="cw-foot-swap" style={{ display: "inline-block" }}>
+                        {netMode === "isp" && net?.isps?.length ? net.isps.map((isp, index) => (
+                          <span key={isp.code} title={isp.isp}>
+                            {index > 0 && <span className="tone-muted"> / </span>}
+                            <LossValue reading={isp} />
+                          </span>
+                        )) : <LossValue reading={net} />}
+                      </span>
+                    </td>
+                  )}
+
                   <td className="aura-td-mono tone-muted">
-                    <SmoothValue
+                    <MetricValue
                       value={node.traffic.used}
-                      format={(v) => fm.bytes(Math.max(0, v)).text}
-                      epsilon={1}
+                      format={(v) => fm.bytes(Math.max(0, v), node.traffic.unitBase).text}
                     />
                     {node.traffic.limit != null && !node.traffic.unlimited
-                      ? ` / ${fm.bytes(node.traffic.limit).text}`
+                      ? ` / ${fm.bytes(node.traffic.limit, node.traffic.unitBase).text}`
                       : ""}
                   </td>
 
@@ -558,7 +534,7 @@ export const NodeGrid = memo(function NodeGrid({
   const anyHasTags = nodes.some((n) => getVisibleTags(n, tagsVisible).length > 0);
 
   return (
-    <section ref={gridRef} className="aura-grid" aria-label="服务器节点列表">
+    <section ref={gridRef} className="aura-grid" data-network={showNetwork} aria-label="服务器节点列表">
       {nodes.map((node, idx) => (
         <NodeCard
           key={node.sid}

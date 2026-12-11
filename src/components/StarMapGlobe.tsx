@@ -1,23 +1,23 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
-import type { LazyModules, MapCoordinate, MapOutline, NodeView, ThemeConfig } from "../dstatus-theme";
+import { memo, useEffect, useRef, useState } from "react";
+import type { LazyModules, MapCoordinate, MapOutline, ThemeConfig } from "../dstatus-theme";
 import { getDs } from "../sdk";
-import { getNodeRegion } from "../utils/metrics";
-import { SmoothValue } from "./SmoothTelemetry";
+import { MetricValue } from "./SmoothTelemetry";
 
 interface GlobeRegionSummary {
   key: string;
   label: string;
   total: number;
   online: number;
-  inSpeed: number;
-  outSpeed: number;
+  inSpeed: number | null;
+  outSpeed: number | null;
 }
 
 interface StarMapGlobeProps {
-  nodes: NodeView[];
+  regions: GlobeRegionSummary[];
   regionMap: ThemeConfig["home"]["regionMap"];
   selectedRegion: string;
   hoveredRegion: string;
+  onInteractionStart: () => void;
   onSelectRegion: (key: string) => void;
 }
 
@@ -256,14 +256,9 @@ function shortestLonDelta(from: number, to: number): number {
 
 interface ScreenPin {
   key: string;
-  label: string;
   x: number;
   y: number;
   z: number;
-  total: number;
-  online: number;
-  inSpeed: number;
-  outSpeed: number;
 }
 
 // Module-level cache so returning to HomePage never re-fetches or re-compiles 199 country polygons
@@ -272,10 +267,11 @@ let cachedOutline: MapOutline | null = null;
 let cachedCompiledOutline: CompiledCountry[] | null = null;
 
 export const StarMapGlobe = memo(function StarMapGlobe({
-  nodes,
+  regions: activeRegions,
   regionMap,
   selectedRegion,
   hoveredRegion,
+  onInteractionStart,
   onSelectRegion,
 }: StarMapGlobeProps) {
   const ds = getDs();
@@ -290,32 +286,6 @@ export const StarMapGlobe = memo(function StarMapGlobe({
 
   const is3D = regionMap.view !== "2d";
 
-  // Aggregate active regions & live speed per region
-  const activeRegions = useMemo<GlobeRegionSummary[]>(() => {
-    const map = new Map<string, GlobeRegionSummary>();
-    for (const n of nodes) {
-      const reg = getNodeRegion(n);
-      if (reg.key === "GLOBAL") continue;
-      const cur = map.get(reg.key);
-      if (cur) {
-        cur.total += 1;
-        if (n.online) cur.online += 1;
-        cur.inSpeed += n.net.inSpeed ?? 0;
-        cur.outSpeed += n.net.outSpeed ?? 0;
-      } else {
-        map.set(reg.key, {
-          key: reg.key,
-          label: reg.label,
-          total: 1,
-          online: n.online ? 1 : 0,
-          inSpeed: n.net.inSpeed ?? 0,
-          outSpeed: n.net.outSpeed ?? 0,
-        });
-      }
-    }
-    return Array.from(map.values()).sort((a, b) => b.total - a.total);
-  }, [nodes]);
-
   const activeRegionsRef = useRef(activeRegions);
   activeRegionsRef.current = activeRegions;
 
@@ -326,6 +296,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
   hoveredRef.current = hoveredRegion;
 
   const localHoverKeyRef = useRef<string>("");
+  const pressRef = useRef<{ id: number; x: number; y: number; key?: string } | null>(null);
 
   const rotRef = useRef({
     lon: 118,
@@ -394,9 +365,8 @@ export const StarMapGlobe = memo(function StarMapGlobe({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const reducedMotion = Boolean(
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
-    );
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let reducedMotion = motion.matches;
 
     let visible = true;
     const io = new IntersectionObserver(
@@ -515,8 +485,9 @@ export const StarMapGlobe = memo(function StarMapGlobe({
     const focusWeights = new Map<string, number>();
 
     const stepFocusWeight = (code: string, isTarget: boolean, dt: number): number => {
-      const prev = focusWeights.get(code) ?? (isTarget ? 1 : 0);
       const goal = isTarget ? 1 : 0;
+      if (reducedMotion) return goal;
+      const prev = focusWeights.get(code) ?? goal;
       const next = prev + (goal - prev) * (1 - Math.exp(-dt * 8.5));
       const settled = Math.abs(goal - next) < 0.004 ? goal : next;
       if (settled === 0) focusWeights.delete(code);
@@ -530,25 +501,26 @@ export const StarMapGlobe = memo(function StarMapGlobe({
 
       const rot = rotRef.current;
       const focusKey = localHoverKeyRef.current || hoveredRef.current || selectedRef.current;
-      const focusAnchor = focusKey ? resolveAnchor(focusKey) : null;
+      const cameraKey = (reducedMotion ? null : hoveredRef.current) || selectedRef.current;
+      const focusAnchor = cameraKey ? resolveAnchor(cameraKey) : null;
 
-      if (!rot.dragging) {
+      if (!rot.dragging && !localHoverKeyRef.current) {
         if (focusAnchor) {
           const targetLon = focusAnchor[0];
           const targetLat = Math.max(-34, Math.min(42, focusAnchor[1] * 0.72));
-          const ease = 1 - Math.exp(-dt * 4.2);
+          const ease = reducedMotion ? 1 : 1 - Math.exp(-dt * 4.2);
           rot.lon += shortestLonDelta(rot.lon, targetLon) * ease;
           rot.lat += (targetLat - rot.lat) * ease;
           rot.velLon *= 0.82;
           rot.velLat *= 0.82;
-        } else {
+        } else if (!reducedMotion) {
           if (Math.abs(rot.velLon) > 0.01 || Math.abs(rot.velLat) > 0.01) {
             rot.lon += rot.velLon * dt;
             rot.lat = Math.max(-45, Math.min(48, rot.lat + rot.velLat * dt));
             const damp = Math.exp(-dt * 4.5);
             rot.velLon *= damp;
             rot.velLat *= damp;
-          } else if (!reducedMotion) {
+          } else {
             rot.lon = ((rot.lon + dt * 5.2 + 180) % 360) - 180;
             rot.lat += (22 - rot.lat) * (1 - Math.exp(-dt * 0.6));
           }
@@ -898,14 +870,9 @@ export const StarMapGlobe = memo(function StarMapGlobe({
         const fw = stepFocusWeight(region.key, focusKey === region.key, dt);
         nextPins.push({
           key: region.key,
-          label: region.label,
           x: pt.x,
           y: pt.y,
           z: pt.z,
-          total: region.total,
-          online: region.online,
-          inSpeed: region.inSpeed,
-          outSpeed: region.outSpeed,
         });
 
         if (pt.z < 0) {
@@ -1119,14 +1086,9 @@ export const StarMapGlobe = memo(function StarMapGlobe({
         const fw = stepFocusWeight(region.key, focusKey === region.key, dt);
         nextPins.push({
           key: region.key,
-          label: region.label,
           x,
           y,
           z: 1,
-          total: region.total,
-          online: region.online,
-          inSpeed: region.inSpeed,
-          outSpeed: region.outSpeed,
         });
 
         const haloR = (5.8 + fw * 2.4) + pulse * 2;
@@ -1159,9 +1121,17 @@ export const StarMapGlobe = memo(function StarMapGlobe({
       else draw2D(dt);
     };
 
+    const onMotionChange = () => {
+      reducedMotion = motion.matches;
+      focusWeights.clear();
+      rotRef.current.velLon = 0;
+      rotRef.current.velLat = 0;
+    };
+    motion.addEventListener("change", onMotionChange);
     rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
+      motion.removeEventListener("change", onMotionChange);
       io.disconnect();
       ro.disconnect();
     };
@@ -1186,7 +1156,10 @@ export const StarMapGlobe = memo(function StarMapGlobe({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!is3D) return;
+    if (!e.isPrimary || e.button !== 0) return;
+    onInteractionStart();
+    const pin = hitTestPin(e.clientX, e.clientY);
+    pressRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, key: pin?.key };
     const rot = rotRef.current;
     rot.dragging = true;
     rot.moved = false;
@@ -1198,15 +1171,20 @@ export const StarMapGlobe = memo(function StarMapGlobe({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!e.isPrimary) return;
     const rot = rotRef.current;
-    if (is3D && rot.dragging) {
+    const press = pressRef.current;
+    if (press && press.id === e.pointerId) {
+      if (!rot.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6) return;
+      rot.moved = true;
       const dx = e.clientX - rot.lastX;
       const dy = e.clientY - rot.lastY;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) rot.moved = true;
-      rot.lon = ((rot.lon - dx * 0.45 + 180) % 360) - 180;
-      rot.lat = Math.max(-45, Math.min(48, rot.lat + dy * 0.35));
-      rot.velLon = -dx * 10;
-      rot.velLat = dy * 8;
+      if (is3D) {
+        rot.lon = ((rot.lon - dx * 0.45 + 180) % 360) - 180;
+        rot.lat = Math.max(-45, Math.min(48, rot.lat + dy * 0.35));
+        rot.velLon = -dx * 10;
+        rot.velLat = dy * 8;
+      }
       rot.lastX = e.clientX;
       rot.lastY = e.clientY;
       setTipPin(null);
@@ -1224,22 +1202,31 @@ export const StarMapGlobe = memo(function StarMapGlobe({
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const press = pressRef.current;
+    if (!press || press.id !== e.pointerId) return;
+    pressRef.current = null;
     const rot = rotRef.current;
-    const wasMoved = rot.moved;
     rot.dragging = false;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    if (!wasMoved) {
-      const hit = hitTestPin(e.clientX, e.clientY);
-      if (hit) {
-        onSelectRegion(selectedRegion === hit.key ? "" : hit.key);
-      }
+    if (!rot.moved && press.key && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6
+        && hitTestPin(e.clientX, e.clientY)?.key === press.key) {
+      localHoverKeyRef.current = "";
+      setTipPin(null);
+      onSelectRegion(selectedRegion === press.key ? "" : press.key);
     }
   };
 
-  const handlePointerLeave = () => {
+  const cancelPress = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (pressRef.current?.id !== e.pointerId) return;
+    pressRef.current = null;
     rotRef.current.dragging = false;
+    localHoverKeyRef.current = "";
+    setTipPin(null);
+  };
+
+  const handlePointerLeave = () => {
     localHoverKeyRef.current = "";
     setTipPin(null);
   };
@@ -1260,10 +1247,12 @@ export const StarMapGlobe = memo(function StarMapGlobe({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={cancelPress}
+        onLostPointerCapture={cancelPress}
         onPointerLeave={handlePointerLeave}
       />
 
-      {tipPin && (
+      {tipPin && liveTipRegion && (
         <div
           className="cw-globe-tip"
           style={{
@@ -1272,27 +1261,23 @@ export const StarMapGlobe = memo(function StarMapGlobe({
           }}
         >
           <div className="cw-globe-tip-top">
-            <strong>{tipPin.label}</strong>
+            <strong>{liveTipRegion.label}</strong>
             <span className="tone-gold">
-              {liveTipRegion?.online ?? tipPin.online}/{liveTipRegion?.total ?? tipPin.total}
+              {liveTipRegion.online}/{liveTipRegion.total}
             </span>
           </div>
           {regionMap.speed && (
             <div className="cw-globe-tip-spd">
-              <SmoothValue
-                value={liveTipRegion?.inSpeed ?? tipPin.inSpeed}
+              <MetricValue
+                value={liveTipRegion.inSpeed}
                 format={(v) => fm.speed(Math.max(0, v)).text}
                 prefix="↓ "
-                epsilon={0.5}
-                resetKey={tipPin.key}
                 className="tone-gold"
               />
-              <SmoothValue
-                value={liveTipRegion?.outSpeed ?? tipPin.outSpeed}
+              <MetricValue
+                value={liveTipRegion.outSpeed}
                 format={(v) => fm.speed(Math.max(0, v)).text}
                 prefix="↑ "
-                epsilon={0.5}
-                resetKey={tipPin.key}
                 className="tone-ice"
               />
             </div>

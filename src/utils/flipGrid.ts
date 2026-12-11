@@ -17,6 +17,8 @@ interface FlipGridOptions {
   enterScale?: number;
   /** Y offset in px on enter. */
   enterY?: number;
+  /** Direct children of a positioned grid may change size between reorderings. */
+  trackItemResizes?: boolean;
 }
 
 /**
@@ -30,6 +32,7 @@ export function useFlipGrid(
   opts: FlipGridOptions,
 ) {
   const prevPosRef = useRef<Map<string, { left: number; top: number }>>(new Map());
+  const animations = useRef(new Map<HTMLElement, Animation>());
   const prevResetRef = useRef<string | number | undefined>(opts.resetKey);
 
   const {
@@ -41,14 +44,26 @@ export function useFlipGrid(
     maxStaggerItems = 10,
     enterScale = 0.972,
     enterY = 12,
+    trackItemResizes = false,
   } = opts;
 
   useLayoutEffect(() => {
+    const running = animations.current;
+    return () => {
+      for (const animation of running.values()) animation.cancel();
+      running.clear();
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const running = animations.current;
     const container = containerRef.current;
     const resetChanged = prevResetRef.current !== resetKey;
     prevResetRef.current = resetKey;
 
     if (!container) {
+      for (const animation of running.values()) animation.cancel();
+      running.clear();
       prevPosRef.current.clear();
       return;
     }
@@ -61,12 +76,24 @@ export function useFlipGrid(
     const gridRect = container.getBoundingClientRect();
     const originX = gridRect.left - container.scrollLeft;
     const originY = gridRect.top - container.scrollTop;
+    // React has already reordered the DOM. Carry each interrupted animation's
+    // visible offset back to its previous layout position before starting a new one.
+    const animatedRects = new Map<HTMLElement, DOMRect>();
+    for (const el of items) {
+      if (running.has(el)) animatedRects.set(el, el.getBoundingClientRect());
+    }
+    for (const animation of running.values()) animation.cancel();
+    running.clear();
+
+    const visibleOffsets = new Map<HTMLElement, { x: number; y: number }>();
     const nextPos = new Map<string, { left: number; top: number }>();
 
     for (const el of items) {
       const id = el.getAttribute(`data-${dataAttr}`);
       if (!id) continue;
       const r = el.getBoundingClientRect();
+      const animated = animatedRects.get(el);
+      if (animated) visibleOffsets.set(el, { x: animated.left - r.left, y: animated.top - r.top });
       nextPos.set(id, { left: r.left - originX, top: r.top - originY });
     }
 
@@ -74,6 +101,13 @@ export function useFlipGrid(
     const hadPrevious = !resetChanged && prevPos.size > 0;
 
     if (hadPrevious && !reduced) {
+      function track(el: HTMLElement, animation: Animation) {
+        running.set(el, animation);
+        animation.onfinish = () => {
+          if (running.get(el) === animation) running.delete(el);
+        };
+      }
+
       let enterIdx = 0;
       const vh = window.innerHeight || 900;
 
@@ -85,20 +119,21 @@ export function useFlipGrid(
         const prev = prevPos.get(id);
 
         if (prev) {
-          const dx = prev.left - cur.left;
-          const dy = prev.top - cur.top;
+          const offset = visibleOffsets.get(el);
+          const dx = prev.left + (offset?.x ?? 0) - cur.left;
+          const dy = prev.top + (offset?.y ?? 0) - cur.top;
           if (Math.abs(dx) > 1.5 || Math.abs(dy) > 1.5) {
             if (el.dataset.reveal === "wait") el.dataset.reveal = "in";
-            el.animate(
+            track(el, el.animate(
               [
-                { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)` },
-                { transform: "translate3d(0, 0, 0)" },
+                { translate: `${dx.toFixed(1)}px ${dy.toFixed(1)}px` },
+                { translate: "0 0" },
               ],
               {
                 duration: moveDuration,
                 easing: "cubic-bezier(0.22, 1, 0.36, 1)",
               },
-            );
+            ));
           }
         } else {
           const rectTop = cur.top + originY;
@@ -106,15 +141,17 @@ export function useFlipGrid(
             if (el.dataset.reveal === "wait") el.dataset.reveal = "in";
             const delay = Math.min(enterIdx, maxStaggerItems) * staggerMs;
             enterIdx++;
-            el.animate(
+            track(el, el.animate(
               [
                 {
                   opacity: 0,
-                  transform: `translate3d(0, ${enterY}px, 0) scale(${enterScale})`,
+                  translate: `0 ${enterY}px`,
+                  scale: enterScale,
                 },
                 {
                   opacity: 1,
-                  transform: "translate3d(0, 0, 0) scale(1)",
+                  translate: "0 0",
+                  scale: 1,
                 },
               ],
               {
@@ -123,7 +160,7 @@ export function useFlipGrid(
                 easing: "cubic-bezier(0.16, 1, 0.3, 1)",
                 fill: "backwards",
               },
-            );
+            ));
           }
         }
       }
@@ -142,4 +179,23 @@ export function useFlipGrid(
     enterScale,
     enterY,
   ]);
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!trackItemResizes || !container || typeof ResizeObserver === "undefined") return;
+    const items = Array.from(container.querySelectorAll<HTMLElement>(`[data-${dataAttr}]`));
+    const observer = new ResizeObserver(() => {
+      // offsetLeft/Top reflect layout, even while a FLIP translation is in flight.
+      // Opening one row and closing another can move siblings without resizing the grid.
+      for (const el of items) {
+        const id = el.getAttribute(`data-${dataAttr}`);
+        if (id && el.offsetParent === container) {
+          prevPosRef.current.set(id, { left: el.offsetLeft, top: el.offsetTop });
+        }
+      }
+    });
+    observer.observe(container);
+    for (const item of items) observer.observe(item);
+    return () => observer.disconnect();
+  }, [containerRef, dataAttr, orderKey, trackItemResizes]);
 }

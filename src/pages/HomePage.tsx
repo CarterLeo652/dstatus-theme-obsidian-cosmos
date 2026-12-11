@@ -1,13 +1,13 @@
 import { LayoutGrid, List, RotateCcw, Search, Wifi, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { CommandHero } from "../components/CommandHero";
 import { FluidHeightBox } from "../components/FluidHeightBox";
+import { ResourceNotice } from "../components/ResourceNotice";
 import { NodeGrid } from "../components/NodeGrid";
 import { SlidingPillGroup } from "../components/SlidingPillGroup";
 import { TitaniumSelect, type SelectOption } from "../components/TitaniumSelect";
 import type { SortKey, ThemeConfig } from "../dstatus-theme";
 import { getDs, useResource, useStore } from "../sdk";
-import { getNodeRegion } from "../utils/metrics";
 
 interface HomePageProps {
   config: ThemeConfig;
@@ -20,25 +20,6 @@ const STATUS_OPTIONS: SelectOption<"all" | "online" | "offline">[] = [
   { value: "offline", label: "仅离线" },
 ];
 
-const SORT_OPTIONS: SelectOption<SortKey>[] = [
-  { value: "default", label: "默认顺序" },
-  { value: "name", label: "节点名称" },
-  { value: "cpu", label: "CPU 负载" },
-  { value: "memory", label: "内存占用" },
-  { value: "disk", label: "硬盘占用" },
-  { value: "inSpeed", label: "下行速度" },
-  { value: "outSpeed", label: "上行速度" },
-  { value: "traffic", label: "开机总流量" },
-  { value: "todayTraffic", label: "今日流量" },
-  { value: "remainingTraffic", label: "剩余流量" },
-  { value: "latency", label: "网络延迟" },
-  { value: "loss", label: "丢包率" },
-  { value: "expiry", label: "到期时间" },
-  { value: "uptime", label: "在线时长" },
-];
-
-const ASC_DEFAULT_KEYS = new Set<SortKey>(["name", "latency", "expiry", "remainingTraffic"]);
-
 export function HomePage({
   config,
   onOpenNode,
@@ -47,11 +28,16 @@ export function HomePage({
   const fm = ds.format;
   const query = useStore(ds.homeQuery);
   const queryRes = useResource(ds.homeQuery.results);
+  const allGroupsStore = useMemo(
+    () => query.groups?.length ? ds.nodes.query({ ...query, groups: [] }) : null,
+    [ds, query],
+  );
+  const allGroupsRes = useResource(allGroupsStore);
   const netRes = useResource(ds.network);
-  const allNodesRes = useResource(ds.nodes);
   const prefView = useStore(ds.preferences.homeView);
   const prefNet = useStore(ds.preferences.homeNetwork);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const filtersRef = useRef<HTMLDivElement>(null);
 
   const viewMode: "cards" | "list" = prefView === "list" ? "list" : "cards";
   const netMode = prefNet;
@@ -64,22 +50,23 @@ export function HomePage({
   );
 
   const onToggleNetMode = useCallback(() => {
-    ds.preferences.homeNetwork.set(prefNet === "isp" ? "aggregate" : "isp");
-  }, [ds, prefNet]);
+    const mode = ds.preferences.homeNetwork;
+    mode.set(mode.get() === "isp" ? "aggregate" : "isp");
+  }, [ds]);
 
-  const [selectedRegion, setSelectedRegion] = useState<string>("");
-
+  const selectedRegions = query.regions ?? [];
   const showRegions = config.home.region.enabled;
-  const showNetwork =
-    config.home.networkEnabled && config.home.networkHasTargets && config.home.fields.latency;
+  const fields = config.home.fields;
+  const showNetwork = config.home.networkEnabled && config.home.networkHasTargets &&
+    (fields.latency || fields.packetLoss);
+  const sortOptions = useMemo(() => ds.nodes.sortOptions.map(({ key }) => ({
+    value: key, label: fm.sort(key).text,
+  })), [ds, fm]);
+  const selectRegion = useCallback((key: string) => {
+    ds.homeQuery.set({ regions: key ? [key] : [] });
+  }, [ds]);
 
-  useEffect(() => {
-    if (!showRegions && selectedRegion) {
-      setSelectedRegion("");
-    }
-  }, [showRegions, selectedRegion]);
-
-  // Press "/" to quickly focus node search, "Escape" to clear/blur
+  // Press "/" to quickly focus node search.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -94,78 +81,69 @@ export function HomePage({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const queriedNodes = queryRes.data?.list ?? allNodesRes.data?.list ?? [];
-  const allNodes = allNodesRes.data?.list ?? queriedNodes;
-  const totalCount = queryRes.data?.counts.status.all ?? allNodes.length;
+  const visibleNodes = queryRes.data?.list ?? [];
+  const totalCount = (allGroupsStore ? allGroupsRes : queryRes).data?.list.length ?? 0;
   const groups = queryRes.data?.groups ?? [];
   const networkMap = netRes.data ?? {};
-
-  const visibleNodes = useMemo(() => {
-    return showRegions && selectedRegion
-      ? queriedNodes.filter((n) => getNodeRegion(n).key === selectedRegion)
-      : queriedNodes;
-  }, [queriedNodes, selectedRegion, showRegions]);
-
-  const selectedRegionLabel = useMemo(() => {
-    if (!selectedRegion) return "";
-    const match = allNodes.find((n) => getNodeRegion(n).key === selectedRegion);
-    return match ? getNodeRegion(match).label : selectedRegion;
-  }, [allNodes, selectedRegion]);
 
   const activeGroup = query.groups?.[0] ?? "";
   const activeStatus = (query.status ?? "all") as "all" | "online" | "offline";
   const activeSortBy = (query.sort?.by ?? "default") as SortKey;
   const activeSortDir = (query.sort?.dir ?? "desc") as "asc" | "desc";
 
-  const handleSortColumn = useCallback(
-    (by: SortKey) => {
-      if (activeSortBy === by) {
-        ds.homeQuery.set({ sort: { by, dir: activeSortDir === "asc" ? "desc" : "asc" } });
-      } else {
-        ds.homeQuery.set({ sort: { by, dir: ASC_DEFAULT_KEYS.has(by) ? "asc" : "desc" } });
-      }
-    },
-    [ds, activeSortBy, activeSortDir],
-  );
+  useLayoutEffect(() => {
+    const strip = filtersRef.current?.querySelector<HTMLElement>(".aura-pills");
+    const selected = strip?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    if (!strip || !selected) return;
+    // Keep the selected group in view when a region chip takes some of its space.
+    const revealGroup = () => {
+      if (strip.scrollWidth <= strip.clientWidth) return;
+      const left = selected.offsetLeft - strip.scrollLeft;
+      const right = left + selected.offsetWidth;
+      if (left < 0) strip.scrollLeft += left;
+      else if (right > strip.clientWidth) strip.scrollLeft += right - strip.clientWidth;
+    };
+    revealGroup();
+    const observer = new ResizeObserver(revealGroup);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [activeGroup, groups.length]);
 
-  const isLoading = queryRes.phase === "loading" && allNodes.length === 0;
+  const chooseSort = useCallback((by: SortKey, toggleDirection = false) => {
+    const option = ds.nodes.sortOptions.find((entry) => entry.key === by);
+    if (!option) return;
+    const dir = toggleDirection && by === activeSortBy
+      ? (activeSortDir === "asc" ? "desc" : "asc")
+      : option.defaultDirection;
+    ds.homeQuery.set({ sort: { by, dir } });
+  }, [ds, activeSortBy, activeSortDir]);
+
+  const isLoading = queryRes.phase === "loading" && !queryRes.data;
   const hasFilters = Boolean(
-    activeGroup || selectedRegion || activeStatus !== "all" || (query.search ?? "").trim(),
+    activeGroup || selectedRegions.length || activeStatus !== "all" || query.search?.trim() ||
+    query.tags?.length || query.health?.length || (query.expiry && query.expiry !== "all"),
   );
-
-  const resetFilters = useCallback(() => {
-    setSelectedRegion("");
-    ds.homeQuery.set({ groups: [], status: "all", search: "" });
-  }, [ds]);
-
-  const homeAvailability =
-    queryRes.availability !== "ok"
-      ? queryRes.availability
-      : allNodesRes.availability !== "ok"
-        ? allNodesRes.availability
-        : "ok";
-  const homeError = queryRes.error ?? allNodesRes.error ?? null;
 
   return (
     <main className="aura-main">
       {config.home.nodesEnabled && (
         <CommandHero
-          nodes={allNodes}
-          siteName={config.site.name}
+          config={config}
           showRegions={showRegions}
-          showLatency={showNetwork}
-          regionMap={config.home.regionMap}
-          selectedRegion={selectedRegion}
-          onSelectRegion={setSelectedRegion}
+          showNetwork={showNetwork}
+          networkMap={networkMap}
+          selectedRegions={selectedRegions}
+          onSelectRegion={selectRegion}
         />
       )}
 
       <div className="aura-toolbar">
-        <div className="aura-toolbar-left">
-          <SlidingPillGroup activeKey={activeGroup || "__all__"}>
+        <div ref={filtersRef} className="aura-toolbar-left aura-home-filters">
+          <SlidingPillGroup activeKey={activeGroup || "__all__"} role="group" ariaLabel="节点分组">
             <button
               type="button"
               className={`aura-pill-btn ${!activeGroup ? "is-active" : ""}`}
+              aria-pressed={!activeGroup}
               onClick={() => ds.homeQuery.set({ groups: [] })}
             >
               <span>全部</span>
@@ -177,22 +155,37 @@ export function HomePage({
                 key={g.id}
                 type="button"
                 className={`aura-pill-btn ${activeGroup === g.id ? "is-active" : ""}`}
+                aria-pressed={activeGroup === g.id}
                 onClick={() => ds.homeQuery.set({ groups: activeGroup === g.id ? [] : [g.id] })}
               >
                 <span>{g.name}</span>
-                <span className="aura-pill-count">{g.catalogCount}</span>
+                <span className="aura-pill-count">{g.matchedCount}</span>
               </button>
             ))}
           </SlidingPillGroup>
 
-          {selectedRegion && (
-            <button
-              type="button"
-              className="aura-pill-btn is-active cw-chip-pop"
-              onClick={() => setSelectedRegion("")}
-            >
-              地区: {selectedRegionLabel} ✕
-            </button>
+          {selectedRegions.length > 0 && (
+            <div className="aura-home-regions" role="group" aria-label="已选地区">
+              {selectedRegions.map((region) => (
+                <button
+                  type="button"
+                  key={region}
+                  className="aura-pill-btn is-active cw-chip-pop"
+                  onClick={(event) => {
+                    const chip = event.currentTarget;
+                    if (document.activeElement === chip) {
+                      const neighbor = chip.nextElementSibling ?? chip.previousElementSibling;
+                      const nextFocus = neighbor instanceof HTMLButtonElement ? neighbor :
+                        filtersRef.current?.querySelector<HTMLButtonElement>('.aura-pills [aria-pressed="true"]');
+                      (nextFocus ?? searchInputRef.current)?.focus({ preventScroll: true });
+                    }
+                    ds.homeQuery.set({ regions: selectedRegions.filter((key) => key !== region) });
+                  }}
+                >
+                  地区: {queryRes.data?.regions.find((entry) => entry.id === region)?.name ?? region} ✕
+                </button>
+              ))}
+            </div>
           )}
         </div>
 
@@ -204,12 +197,13 @@ export function HomePage({
               type="search"
               className="aura-search-input"
               placeholder="搜索节点..."
+              aria-label="搜索节点"
               value={query.search ?? ""}
               onChange={(e) => ds.homeQuery.set({ search: e.target.value })}
               onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  if (query.search) ds.homeQuery.set({ search: "" });
-                  e.currentTarget.blur();
+                if (e.key === "Escape" && query.search) {
+                  e.preventDefault();
+                  ds.homeQuery.set({ search: "" });
                 }
               }}
             />
@@ -218,7 +212,10 @@ export function HomePage({
                 type="button"
                 className="aura-search-clear cw-chip-pop"
                 aria-label="清除搜索"
-                onClick={() => ds.homeQuery.set({ search: "" })}
+                onClick={() => {
+                  searchInputRef.current?.focus({ preventScroll: true });
+                  ds.homeQuery.set({ search: "" });
+                }}
               >
                 <X size={12} />
               </button>
@@ -239,14 +236,11 @@ export function HomePage({
 
             <TitaniumSelect
               value={activeSortBy}
-              options={SORT_OPTIONS}
+              options={sortOptions}
               ariaLabel="排序方式"
               prefix="排序:"
-              onChange={(by) =>
-                ds.homeQuery.set({
-                  sort: { by, dir: ASC_DEFAULT_KEYS.has(by) ? "asc" : "desc" },
-                })
-              }
+              placement="below"
+              onChange={(by) => chooseSort(by)}
             />
 
             {showNetwork && (
@@ -254,7 +248,9 @@ export function HomePage({
                 type="button"
                 className={`aura-pill-btn ${netMode === "isp" ? "is-active" : ""}`}
                 onClick={onToggleNetMode}
-                title="切换综合延迟与三网延迟"
+                title="切换综合与三网读数"
+                aria-label="综合与三网读数"
+                aria-pressed={netMode === "isp"}
               >
                 <Wifi size={13} />
                 <span key={netMode} className="cw-val-flip">
@@ -274,6 +270,7 @@ export function HomePage({
                 onClick={() => onSetView("cards")}
                 title="卡片视图"
                 aria-label="卡片视图"
+                aria-pressed={viewMode === "cards"}
               >
                 <LayoutGrid size={13} />
               </button>
@@ -283,6 +280,7 @@ export function HomePage({
                 onClick={() => onSetView("list")}
                 title="列表视图"
                 aria-label="列表视图"
+                aria-pressed={viewMode === "list"}
               >
                 <List size={13} />
               </button>
@@ -291,27 +289,27 @@ export function HomePage({
         </div>
       </div>
 
+      <ResourceNotice resource={queryRes} label="节点列表" />
+      {showNetwork && <ResourceNotice resource={netRes} label="网络探测" />}
+
       {isLoading ? (
         <div className="aura-grid" aria-busy="true">
           {[0, 1, 2, 3, 4, 5].map((i) => (
             <div key={i} className="cw-skel-card" />
           ))}
         </div>
-      ) : homeAvailability !== "ok" ? (
+      ) : queryRes.availability !== "ok" ? (
         <div className="aura-empty">
-          <div>{fm.availability(homeAvailability).text}</div>
+          <div>{fm.availability(queryRes.availability).text}</div>
         </div>
-      ) : homeError && visibleNodes.length === 0 ? (
+      ) : queryRes.error && visibleNodes.length === 0 ? (
         <div className="aura-empty">
-          <div>{fm.error(homeError).text}</div>
+          <div>{fm.error(queryRes.error).text}</div>
           <button
             type="button"
             className="aura-pill-btn is-active"
             style={{ marginTop: 12 }}
-            onClick={() => {
-              void queryRes.refresh();
-              void allNodesRes.refresh();
-            }}
+            onClick={() => void queryRes.refresh()}
           >
             <RotateCcw size={12} />
             <span>重新加载</span>
@@ -319,7 +317,7 @@ export function HomePage({
         </div>
       ) : (
         <FluidHeightBox
-          morphKey={`${viewMode}:${activeGroup}:${selectedRegion}:${activeStatus}:${visibleNodes.length}`}
+          morphKey={`${viewMode}:${activeGroup}:${selectedRegions.join(",")}:${activeStatus}:${visibleNodes.length}`}
         >
           <div key={viewMode} className="cw-grid-morph">
             <NodeGrid
@@ -331,10 +329,10 @@ export function HomePage({
               fields={config.home.fields}
               tagsVisible={config.home.tagsVisible}
               hasFilters={hasFilters}
-              onResetFilters={resetFilters}
+              onResetFilters={() => ds.homeQuery.reset()}
               sortBy={activeSortBy}
               sortDir={activeSortDir}
-              onSortColumn={handleSortColumn}
+              onSortColumn={(by) => chooseSort(by, true)}
               onOpenNode={onOpenNode}
             />
           </div>

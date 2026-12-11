@@ -1,20 +1,22 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { NodeView, ThemeConfig } from "../dstatus-theme";
-import { getDs, useResource } from "../sdk";
-import { computeClusterHealth, getNodeRegion } from "../utils/metrics";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import type { DStatusTheme, NetworkView, OverviewValue, ThemeConfig } from "../dstatus-theme";
+import { getDs, useResource, useStore } from "../sdk";
+import { getNodeRegion } from "../utils/metrics";
 import { buildScrollingSpline } from "../utils/spline";
+import { ChartPoint } from "./ChartPoint";
+import { HomeHealth, useHomeHealth } from "./HomeHealth";
+import { ResourceNotice } from "./ResourceNotice";
 import { RegionFlag } from "./RegionFlag";
-import { SmoothValue } from "./SmoothTelemetry";
+import { MetricValue, SmoothValue } from "./SmoothTelemetry";
 import { StarMapGlobe } from "./StarMapGlobe";
 
 interface CommandHeroProps {
-  nodes: NodeView[];
-  siteName: string;
+  config: ThemeConfig;
   showRegions: boolean;
-  showLatency: boolean;
-  regionMap: ThemeConfig["home"]["regionMap"];
-  selectedRegion: string;
+  showNetwork: boolean;
+  networkMap: Record<string, NetworkView>;
+  selectedRegions: string[];
   onSelectRegion: (key: string) => void;
 }
 
@@ -28,93 +30,162 @@ const BUFFER_LEN = HISTORY_LEN + 3;
 const WAVE_W = 240;
 const WAVE_H = 40;
 const WAVE_Y_EXP = 0.42;
+const REGION_HOVER_MS = 150;
+const REGION_LEAVE_MS = 200;
+const REGION_HOVER_TOLERANCE = 4;
 
-function seedInitialBuffer(inBps: number, outBps: number): SpeedPoint[] {
-  const out: SpeedPoint[] = [];
-  for (let i = 0; i < BUFFER_LEN; i++) {
-    const progress = i / (BUFFER_LEN - 1);
-    // Gentle organic undulation that tapers smoothly to the exact live sample on the right
-    const settle = Math.max(0, 1 - Math.max(0, (progress - 0.72) / 0.28));
-    const liftIn = 1 - 0.14 * settle * (0.5 + 0.5 * Math.sin(progress * Math.PI * 2.1 + 0.4));
-    const liftOut = 1 - 0.16 * settle * (0.5 + 0.5 * Math.cos(progress * Math.PI * 1.8 - 0.3));
-    out.push({ inBps: inBps * liftIn, outBps: outBps * liftOut });
-  }
-  return out;
+function initialPeak(inSpeed: number, outSpeed: number) {
+  return Math.max(1024, Math.max(inSpeed, outSpeed) * 1.26);
 }
 
 interface WaveAnimState {
   buffer: SpeedPoint[];
   scrollOffset: number;
   displayPeak: number;
-  targetIn: number;
-  targetOut: number;
-  dispIn: number;
-  dispOut: number;
+  lastReceivedAt: number | null;
+  cachedSample: { receivedAt: number | null; data: OverviewValue | null } | null;
   lastTickAt: number;
   tickIntervalMs: number;
-  lastInText: string;
-  lastOutText: string;
   dirty: boolean;
 }
 
+// The SDK store outlives the routed homepage. Only actual samples are retained.
+const waveSessions = new WeakMap<DStatusTheme["overview"], WaveAnimState>();
+
+function getWaveSession(store: DStatusTheme["overview"]): WaveAnimState {
+  let session = waveSessions.get(store);
+  if (!session) {
+    session = {
+      buffer: [], scrollOffset: 0, displayPeak: 1024, lastReceivedAt: null,
+      cachedSample: null, lastTickAt: 0, tickIntervalMs: 1100, dirty: true,
+    };
+    waveSessions.set(store, session);
+  }
+  return session;
+}
+
+function OnlineCount({ count }: { count: number }) {
+  const previous = useRef(count);
+  const numberRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (previous.current === count) return;
+    previous.current = count;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const node = numberRef.current!;
+    node.classList.add("cw-online-roll");
+    const clear = () => node.classList.remove("cw-online-roll");
+    node.addEventListener("animationend", clear, { once: true });
+    node.addEventListener("animationcancel", clear, { once: true });
+    return () => {
+      node.removeEventListener("animationend", clear);
+      node.removeEventListener("animationcancel", clear);
+    };
+  }, [count]);
+  return <span key={count} ref={numberRef} className="cw-fig-online">{count}</span>;
+}
+
 export const CommandHero = memo(function CommandHero({
-  nodes,
-  siteName,
+  config,
   showRegions,
-  showLatency,
-  regionMap,
-  selectedRegion,
+  showNetwork,
+  networkMap,
+  selectedRegions,
   onSelectRegion,
 }: CommandHeroProps) {
   const ds = getDs();
   const fm = ds.format;
+  const regionMap = config.home.regionMap;
   const overviewRes = useResource(ds.overview);
   const overview = overviewRes.data;
+  const homeHealth = useHomeHealth(overview);
+  const connection = useStore(ds.connection);
+  const wave = useMemo(() => getWaveSession(ds.overview), [ds.overview]);
+  const live = (connection.state === "live" || connection.state === "fallback-http")
+    && !connection.paused && overviewRes.freshness === "live";
+  // Reconnecting may re-emit cached values; receivedAt only has second precision.
+  const cached = wave.cachedSample;
+  const hasLiveSample = live && overview !== null && (!cached
+    || overviewRes.receivedAt !== cached.receivedAt
+    || overview.online !== cached.data?.online
+    || overview.total !== cached.data?.total
+    || overview.todayTraffic.used !== cached.data?.todayTraffic.used
+    || overview.speed.in !== cached.data?.speed.in
+    || overview.speed.out !== cached.data?.speed.out);
+  useLayoutEffect(() => {
+    if (!live) wave.cachedSample = { receivedAt: overviewRes.receivedAt, data: overview };
+    else if (hasLiveSample) wave.cachedSample = null;
+  }, [wave, live, hasLiveSample, overviewRes.receivedAt, overview]);
+  const LiveValue = hasLiveSample ? SmoothValue : MetricValue;
   const uid = useId().replace(/:/g, "");
+  const healthLabelId = `cw-health-${uid}`;
+  const selectedRegion = selectedRegions[0] ?? "";
   const [hoveredRegion, setHoveredRegion] = useState("");
+  const regionHoverTimer = useRef<number | undefined>(undefined);
+  const regionHoverPoint = useRef<{ x: number; y: number } | null>(null);
   const wakeWaveRef = useRef<(() => void) | null>(null);
-
-  const waveRef = useRef<WaveAnimState>({
-    buffer: [],
-    scrollOffset: 0,
-    displayPeak: 1024,
-    targetIn: 0,
-    targetOut: 0,
-    dispIn: 0,
-    dispOut: 0,
-    lastTickAt: 0,
-    tickIntervalMs: 1100,
-    lastInText: "",
-    lastOutText: "",
-    dirty: true,
-  });
 
   const inAreaRef = useRef<SVGPathElement | null>(null);
   const outLineRef = useRef<SVGPathElement | null>(null);
   const inBloomRef = useRef<SVGPathElement | null>(null);
   const inLineRef = useRef<SVGPathElement | null>(null);
-  const beaconHaloRef = useRef<SVGCircleElement | null>(null);
-  const beaconCoreRef = useRef<SVGCircleElement | null>(null);
-  const inSpeedTextRef = useRef<HTMLSpanElement | null>(null);
-  const outSpeedTextRef = useRef<HTMLSpanElement | null>(null);
-  const initialInTextRef = useRef<string | null>(null);
-  const initialOutTextRef = useRef<string | null>(null);
+  const beaconRef = useRef<SVGSVGElement | null>(null);
 
   const hasOverview = overview != null;
-  const inSpeed = overview?.speed.in ?? 0;
-  const outSpeed = overview?.speed.out ?? 0;
+  const inSpeed = overview?.speed.in;
+  const outSpeed = overview?.speed.out;
 
-  if (overview && initialInTextRef.current === null) {
-    initialInTextRef.current = fm.speed(overview.speed.in).text;
-    initialOutTextRef.current = fm.speed(overview.speed.out).text;
+  const cancelRegionTimer = useCallback(() => {
+    window.clearTimeout(regionHoverTimer.current);
+    regionHoverPoint.current = null;
+  }, []);
+
+  const clearRegionPreview = useCallback(() => {
+    cancelRegionTimer();
+    setHoveredRegion("");
+  }, [cancelRegionTimer]);
+
+  useLayoutEffect(() => {
+    clearRegionPreview();
+  }, [clearRegionPreview, hasOverview, selectedRegion, showRegions, regionMap.view]);
+
+  useEffect(() => {
+    window.addEventListener("blur", clearRegionPreview);
+    return () => {
+      window.removeEventListener("blur", clearRegionPreview);
+      cancelRegionTimer();
+    };
+  }, [cancelRegionTimer, clearRegionPreview]);
+
+  const selectRegion = useCallback((key: string) => {
+    clearRegionPreview();
+    onSelectRegion(key);
+  }, [clearRegionPreview, onSelectRegion]);
+
+  function previewRegion(event: PointerEvent<HTMLButtonElement>, key: string) {
+    if (event.pointerType !== "mouse" || event.buttons !== 0 || key === hoveredRegion) return;
+    if (regionMap.view === "2d") {
+      setHoveredRegion(key);
+      return;
+    }
+    const anchor = regionHoverPoint.current;
+    const { clientX: x, clientY: y, currentTarget: button } = event;
+    if (anchor && Math.hypot(x - anchor.x, y - anchor.y) < REGION_HOVER_TOLERANCE) return;
+    cancelRegionTimer();
+    regionHoverPoint.current = { x, y };
+    regionHoverTimer.current = window.setTimeout(() => {
+      if (button.isConnected && button.matches(":hover")) setHoveredRegion(key);
+    }, REGION_HOVER_MS);
   }
 
-  const paintWave = useCallback(() => {
-    const st = waveRef.current;
-    if (st.buffer.length < 2) return;
-
+  const paintWave = useCallback((samples = wave.buffer, peak = wave.displayPeak) => {
+    const st = wave;
+    // Extend the first observed level to the left edge while real history accumulates.
+    const padding = Math.max(0, HISTORY_LEN + Math.ceil(st.scrollOffset) - samples.length);
+    const points = samples.length && padding
+      ? [...Array<SpeedPoint>(padding).fill(samples[0]), ...samples]
+      : samples;
     const inCurve = buildScrollingSpline(
-      st.buffer.map((s) => s.inBps),
+      points.map((s) => s.inBps),
       {
         width: WAVE_W,
         height: WAVE_H,
@@ -122,12 +193,12 @@ export const CommandHero = memo(function CommandHero({
         scrollOffset: st.scrollOffset,
         padTop: 6,
         padBottom: 4,
-        max: st.displayPeak,
+        max: peak,
         yExponent: WAVE_Y_EXP,
       },
     );
     const outCurve = buildScrollingSpline(
-      st.buffer.map((s) => s.outBps),
+      points.map((s) => s.outBps),
       {
         width: WAVE_W,
         height: WAVE_H,
@@ -135,7 +206,7 @@ export const CommandHero = memo(function CommandHero({
         scrollOffset: st.scrollOffset,
         padTop: 6,
         padBottom: 4,
-        max: st.displayPeak,
+        max: peak,
         yExponent: WAVE_Y_EXP,
       },
     );
@@ -146,37 +217,39 @@ export const CommandHero = memo(function CommandHero({
     if (inLineRef.current) inLineRef.current.setAttribute("d", inCurve.line);
 
     if (inCurve.endPt) {
-      const yStr = inCurve.endPt.y.toFixed(2);
-      if (beaconHaloRef.current) beaconHaloRef.current.setAttribute("cy", yStr);
-      if (beaconCoreRef.current) beaconCoreRef.current.setAttribute("cy", yStr);
+      beaconRef.current?.setAttribute("y", `${100 * inCurve.endPt.y / WAVE_H}%`);
     }
+  }, [wave]);
 
-    const inText = fm.speed(Math.max(0, st.dispIn)).text;
-    if (inSpeedTextRef.current && inText !== st.lastInText) {
-      st.lastInText = inText;
-      inSpeedTextRef.current.textContent = inText;
+  useLayoutEffect(() => {
+    const st = wave;
+    if (overviewRes.availability !== "ok" || (hasOverview && (inSpeed == null || outSpeed == null))) {
+      st.buffer = [];
+      st.scrollOffset = 0;
+      st.lastReceivedAt = null;
+      paintWave();
+      return;
     }
-
-    const outText = fm.speed(Math.max(0, st.dispOut)).text;
-    if (outSpeedTextRef.current && outText !== st.lastOutText) {
-      st.lastOutText = outText;
-      outSpeedTextRef.current.textContent = outText;
+    if (inSpeed == null || outSpeed == null) return;
+    if (!hasLiveSample) {
+      // A cached reading is a static reference until the SDK delivers a live sample.
+      if (st.buffer.length) paintWave();
+      else paintWave([{ inBps: inSpeed, outBps: outSpeed }], initialPeak(inSpeed, outSpeed));
+      return;
     }
-  }, [fm]);
-
-  useEffect(() => {
-    if (!overview) return;
-    const st = waveRef.current;
+    const latest = st.buffer[st.buffer.length - 1];
+    if (latest && st.lastReceivedAt === overviewRes.receivedAt
+      && latest.inBps === inSpeed && latest.outBps === outSpeed) {
+      paintWave();
+      return;
+    }
     const now = performance.now();
+    st.lastReceivedAt = overviewRes.receivedAt;
 
     if (st.buffer.length === 0) {
-      st.buffer = seedInitialBuffer(inSpeed, outSpeed);
+      st.buffer = [{ inBps: inSpeed, outBps: outSpeed }];
       st.scrollOffset = 0;
-      st.targetIn = inSpeed;
-      st.targetOut = outSpeed;
-      st.dispIn = inSpeed;
-      st.dispOut = outSpeed;
-      st.displayPeak = Math.max(1024, Math.max(inSpeed, outSpeed) * 1.26);
+      st.displayPeak = initialPeak(inSpeed, outSpeed);
       st.lastTickAt = now;
       st.dirty = true;
       paintWave();
@@ -184,24 +257,14 @@ export const CommandHero = memo(function CommandHero({
     }
 
     const elapsed = now - st.lastTickAt;
-    if (elapsed < 180 && inSpeed === st.targetIn && outSpeed === st.targetOut) {
-      return;
-    }
-
     if (elapsed >= 350 && elapsed <= 5000) {
       const clamped = Math.max(750, Math.min(2500, elapsed));
       st.tickIntervalMs = st.tickIntervalMs * 0.72 + clamped * 0.28;
     }
 
-    const last = st.buffer[st.buffer.length - 1];
-    const smoothedIn = last.inBps * 0.2 + inSpeed * 0.8;
-    const smoothedOut = last.outBps * 0.2 + outSpeed * 0.8;
-
-    st.buffer.shift();
-    st.buffer.push({ inBps: smoothedIn, outBps: smoothedOut });
+    if (st.buffer.length >= BUFFER_LEN) st.buffer.shift();
+    st.buffer.push({ inBps: inSpeed, outBps: outSpeed });
     st.scrollOffset = Math.min(2.6, st.scrollOffset + 1);
-    st.targetIn = inSpeed;
-    st.targetOut = outSpeed;
     st.lastTickAt = now;
     st.dirty = true;
 
@@ -216,18 +279,15 @@ export const CommandHero = memo(function CommandHero({
       }
       st.scrollOffset = 0;
       st.displayPeak = rawPeak * 1.2;
-      st.dispIn = inSpeed;
-      st.dispOut = outSpeed;
       st.dirty = false;
       paintWave();
-    } else {
-      wakeWaveRef.current?.();
-    }
-  }, [overview, inSpeed, outSpeed, paintWave]);
+    } else if (wakeWaveRef.current) wakeWaveRef.current();
+    else paintWave();
+  }, [wave, hasOverview, hasLiveSample, overviewRes.availability, overviewRes.receivedAt, inSpeed, outSpeed, paintWave]);
 
-  // Demand-driven rAF loop: sleeps automatically with 0 CPU once spline & speed digits settle
+  // Stop requesting frames once the spline settles.
   useEffect(() => {
-    if (!hasOverview) return;
+    if (!hasOverview || !hasLiveSample) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       paintWave();
       return;
@@ -243,7 +303,7 @@ export const CommandHero = memo(function CommandHero({
         return;
       }
 
-      const st = waveRef.current;
+      const st = wave;
       if (st.buffer.length < 2) {
         lastFrame = now;
         return;
@@ -263,15 +323,11 @@ export const CommandHero = memo(function CommandHero({
       const targetPeak = Math.max(1024, rawPeak * 1.2);
 
       const peakDiff = targetPeak - st.displayPeak;
-      const inDiff = st.targetIn - st.dispIn;
-      const outDiff = st.targetOut - st.dispOut;
 
       const moving =
         st.dirty ||
         st.scrollOffset > 0.0005 ||
-        Math.abs(peakDiff) > Math.max(2, st.displayPeak * 0.0015) ||
-        Math.abs(inDiff) > 0.5 ||
-        Math.abs(outDiff) > 0.5;
+        Math.abs(peakDiff) > Math.max(2, st.displayPeak * 0.0015);
 
       if (!moving) return;
 
@@ -293,20 +349,12 @@ export const CommandHero = memo(function CommandHero({
         st.displayPeak = targetPeak;
       }
 
-      const numAlpha = 1 - Math.exp(-dt * 7.2);
-      st.dispIn += inDiff * numAlpha;
-      st.dispOut += outDiff * numAlpha;
-      if (Math.abs(st.targetIn - st.dispIn) <= 0.5) st.dispIn = st.targetIn;
-      if (Math.abs(st.targetOut - st.dispOut) <= 0.5) st.dispOut = st.targetOut;
-
       st.dirty = false;
       paintWave();
 
       const stillMoving =
         st.scrollOffset > 0.0005 ||
-        Math.abs(targetPeak - st.displayPeak) > Math.max(2, st.displayPeak * 0.0015) ||
-        Math.abs(st.targetIn - st.dispIn) > 0.5 ||
-        Math.abs(st.targetOut - st.dispOut) > 0.5;
+        Math.abs(targetPeak - st.displayPeak) > Math.max(2, st.displayPeak * 0.0015);
 
       if (stillMoving) {
         rafId = requestAnimationFrame(step);
@@ -320,7 +368,7 @@ export const CommandHero = memo(function CommandHero({
     };
 
     const onVisibility = () => {
-      if (!document.hidden && waveRef.current.buffer.length >= 2) {
+      if (!document.hidden && wave.buffer.length >= 2) {
         wake();
       }
     };
@@ -335,86 +383,66 @@ export const CommandHero = memo(function CommandHero({
       document.removeEventListener("visibilitychange", onVisibility);
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [hasOverview, paintWave]);
+  }, [wave, hasOverview, hasLiveSample, paintWave]);
 
-  const regions = useMemo(() => {
-    const map = new Map<
-      string,
-      { key: string; label: string; region: NodeView["region"]; total: number; online: number }
-    >();
-    for (const n of nodes) {
-      const reg = getNodeRegion(n);
-      const cur = map.get(reg.key);
-      if (cur) {
-        cur.total += 1;
-        if (n.online) cur.online += 1;
-      } else {
-        map.set(reg.key, {
-          key: reg.key,
-          label: reg.label,
-          region: reg.region,
-          total: 1,
-          online: n.online ? 1 : 0,
-        });
-      }
-    }
-    return Array.from(map.values()).sort((a, b) => b.total - a.total);
-  }, [nodes]);
+  const regions = useMemo(() => (overview?.regions ?? []).map((region) => ({
+    ...getNodeRegion({ region }),
+    total: region.total,
+    online: region.online,
+    inSpeed: region.speed.in,
+    outSpeed: region.speed.out,
+  })).sort((a, b) => b.total - a.total), [overview?.regions]);
 
-  if (!overview) return null;
+  if (!overview) {
+    let message = overviewRes.phase === "loading" ? "正在读取节点概况…" : "暂无节点概况";
+    if (overviewRes.availability !== "ok") message = fm.availability(overviewRes.availability).text;
+    else if (overviewRes.error) message = fm.error(overviewRes.error).text;
+    return <section className="aura-empty" aria-label="节点概况" role="status">{message}
+      {overviewRes.error && <button type="button" className="aura-pill-btn" onClick={() => void overviewRes.refresh()}>重试</button>}
+    </section>;
+  }
 
-  const health = computeClusterHealth(overview);
   const onlinePct = overview.total > 0 ? Math.round((overview.online / overview.total) * 100) : 0;
   const showGlobe = showRegions && regionMap.enabled && regionMap.showMap && regions.length > 0;
 
   return (
     <section className="cw-hero" aria-label="星群遥测总览">
+      <ResourceNotice resource={overviewRes} label="节点概况" />
       <div className="cw-hero-inner">
         <div className={`cw-hero-top ${showGlobe ? "has-globe" : ""}`}>
           <div className="cw-hero-left">
             <div className="cw-eyebrow">
               <span className="cw-eyebrow-num">00</span>
-              <span className="cw-eyebrow-lbl">OBSERVATORY · {health.label}</span>
+              <span className="cw-eyebrow-lbl">OBSERVATORY</span>
+              {homeHealth.allClear && <span id={healthLabelId} className="cw-eyebrow-health" tabIndex={-1}>{homeHealth.health.label}</span>}
               <span className="cw-eyebrow-rule" aria-hidden="true" />
-              <span className="cw-eyebrow-site">{siteName}</span>
+              <span className="cw-eyebrow-site">{config.site.name}</span>
             </div>
 
             <div className="cw-hero-head">
               <div className="cw-hero-figure">
-                <SmoothValue
-                  value={overview.online}
-                  format={(v) => String(Math.round(v))}
-                  epsilon={0.08}
-                  className="cw-fig-online"
-                />
+                {hasLiveSample ? (
+                  <OnlineCount key={overview.total} count={overview.online} />
+                ) : (
+                  <span className="cw-fig-online">{overview.online}</span>
+                )}
                 <span className="cw-fig-slash">/</span>
-                <SmoothValue
-                  value={overview.total}
-                  format={(v) => String(Math.round(v))}
-                  epsilon={0.08}
-                  className="cw-fig-total"
-                />
+                <span className="cw-fig-total">{overview.total}</span>
                 <span className="cw-fig-unit">NODES ONLINE</span>
               </div>
 
               <p className="cw-hero-lead">
                 <span>
-                  <SmoothValue
-                    value={onlinePct}
-                    format={(v) => `${Math.round(v)}%`}
-                    epsilon={0.08}
-                  />{" "}
-                  节点在线
+                  {overview.total ? `${onlinePct}% 节点在线` : "暂无在线率数据"}
                 </span>
-                {showLatency && (
+                {showNetwork && config.home.fields.latency && (
                   <>
                     <span className="cw-dot-sep">·</span>
                     <span>
                       全网均延{" "}
-                      <SmoothValue
+                      <MetricValue
                         value={overview.network.latencyMs}
                         format={(v) => fm.latency(Math.max(0, v)).text}
-                        epsilon={0.08}
                       />
                     </span>
                   </>
@@ -426,23 +454,43 @@ export const CommandHero = memo(function CommandHero({
                   </>
                 )}
               </p>
+              <HomeHealth model={homeHealth} config={config} networkMap={networkMap} showNetwork={showNetwork} returnFocusId={healthLabelId} />
             </div>
 
             {/* Minimalist Hairline Region Filter Row */}
             {showRegions && regions.length > 0 && (
               <div className="cw-region-row">
                 <span className="cw-region-k">CONSTELLATIONS</span>
-                <div className="cw-region-tags">
+                <div
+                  className="cw-region-tags"
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === "mouse") cancelRegionTimer();
+                  }}
+                  onPointerLeave={(event) => {
+                    if (event.pointerType !== "mouse") return;
+                    cancelRegionTimer();
+                    regionHoverTimer.current = window.setTimeout(clearRegionPreview, REGION_LEAVE_MS);
+                  }}
+                  onPointerCancel={clearRegionPreview}
+                >
                   {regions.map((r) => {
-                    const active = selectedRegion === r.key;
+                    const active = selectedRegions.includes(r.key);
                     return (
                       <button
                         key={r.key}
                         type="button"
+                        aria-pressed={active}
                         className={`cw-region-tag ${active ? "is-active" : ""}`}
-                        onClick={() => onSelectRegion(active ? "" : r.key)}
-                        onPointerEnter={() => setHoveredRegion(r.key)}
-                        onPointerLeave={() => setHoveredRegion("")}
+                        onClick={() => selectRegion(active ? "" : r.key)}
+                        onPointerEnter={(event) => previewRegion(event, r.key)}
+                        onPointerMove={(event) => previewRegion(event, r.key)}
+                        onPointerDown={cancelRegionTimer}
+                        onPointerLeave={(event) => {
+                          if (event.pointerType !== "mouse") return;
+                          // Crossing a gap cancels the pending target but keeps the current preview.
+                          cancelRegionTimer();
+                          if (regionMap.view === "2d") setHoveredRegion("");
+                        }}
                       >
                         <RegionFlag region={r.region} size={11} />
                         <span>{r.label}</span>
@@ -459,11 +507,12 @@ export const CommandHero = memo(function CommandHero({
 
           {showGlobe && (
             <StarMapGlobe
-              nodes={nodes}
+              regions={regions}
               regionMap={regionMap}
               selectedRegion={selectedRegion}
-              hoveredRegion={hoveredRegion}
-              onSelectRegion={onSelectRegion}
+              hoveredRegion={regions.some((region) => region.key === hoveredRegion) ? hoveredRegion : ""}
+              onInteractionStart={clearRegionPreview}
+              onSelectRegion={selectRegion}
             />
           )}
         </div>
@@ -473,14 +522,13 @@ export const CommandHero = memo(function CommandHero({
           <div className="cw-m-col">
             <div className="cw-m-k">CPU AVG</div>
             <div className="cw-m-v">
-              <SmoothValue
+              <MetricValue
                 value={overview.resources.cpuAvg}
                 format={(v) => `${Math.max(0, v).toFixed(1)}%`}
-                epsilon={0.03}
               />
             </div>
             <div className="cw-m-sub">
-              {overview.resources.cpuHighCount > 0
+              {overview.resources.cpuAvg == null ? "暂无在线样本" : overview.resources.cpuHighCount > 0
                 ? `${overview.resources.cpuHighCount} 台高负载`
                 : "算力充裕"}
             </div>
@@ -489,14 +537,13 @@ export const CommandHero = memo(function CommandHero({
           <div className="cw-m-col">
             <div className="cw-m-k">MEMORY AVG</div>
             <div className="cw-m-v">
-              <SmoothValue
+              <MetricValue
                 value={overview.resources.memoryAvg}
                 format={(v) => `${Math.max(0, v).toFixed(1)}%`}
-                epsilon={0.03}
               />
             </div>
             <div className="cw-m-sub">
-              {overview.resources.memoryHighCount > 0
+              {overview.resources.memoryAvg == null ? "暂无在线样本" : overview.resources.memoryHighCount > 0
                 ? `${overview.resources.memoryHighCount} 台偏高`
                 : "运行平稳"}
             </div>
@@ -505,18 +552,16 @@ export const CommandHero = memo(function CommandHero({
           <div className="cw-m-col">
             <div className="cw-m-k">TODAY TRAFFIC</div>
             <div className="cw-m-v">
-              <SmoothValue
+              <LiveValue
                 value={overview.todayTraffic.used}
                 format={(v) => fm.bytes(Math.max(0, v)).text}
-                epsilon={1}
               />
             </div>
             <div className="cw-m-sub">
               周期{" "}
-              <SmoothValue
+              <MetricValue
                 value={overview.periodUsedAll.used}
                 format={(v) => fm.bytes(Math.max(0, v)).text}
-                epsilon={1}
               />
             </div>
           </div>
@@ -527,127 +572,119 @@ export const CommandHero = memo(function CommandHero({
               <span className="cw-m-speeds">
                 <span className="tone-gold">
                   <ArrowDown size={11} />
-                  <span ref={inSpeedTextRef}>{initialInTextRef.current}</span>
+                  <LiveValue
+                    value={overview.speed.in}
+                    format={(v) => fm.speed(Math.max(0, v)).text}
+                    fallback={fm.speed(null).text}
+                    motion="change"
+                    epsilon={0.5}
+                  />
                 </span>
                 <span className="tone-ice">
                   <ArrowUp size={11} />
-                  <span ref={outSpeedTextRef}>{initialOutTextRef.current}</span>
+                  <LiveValue
+                    value={overview.speed.out}
+                    format={(v) => fm.speed(Math.max(0, v)).text}
+                    fallback={fm.speed(null).text}
+                    motion="change"
+                    epsilon={0.5}
+                  />
                 </span>
               </span>
             </div>
 
-            <svg
-              viewBox="0 0 240 40"
-              className="cw-wave-svg"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              <defs>
-                <clipPath id={`cwWaveClip-${uid}`}>
-                  <rect x="0" y="-8" width="240" height="56" />
-                </clipPath>
-                <linearGradient
-                  id={`cwWaveArea-${uid}`}
-                  gradientUnits="userSpaceOnUse"
+            <svg className="cw-wave-svg" aria-hidden="true">
+              <svg viewBox="0 0 240 40" width="100%" height="100%" preserveAspectRatio="none" overflow="visible">
+                <defs>
+                  <clipPath id={`cwWaveClip-${uid}`}>
+                    <rect x="0" y="-8" width="240" height="56" />
+                  </clipPath>
+                  <linearGradient
+                    id={`cwWaveArea-${uid}`}
+                    gradientUnits="userSpaceOnUse"
+                    x1="0"
+                    y1="6"
+                    x2="0"
+                    y2="38"
+                  >
+                    <stop offset="0%" stopColor="#f0b35a" stopOpacity="0.28" />
+                    <stop offset="65%" stopColor="#f0b35a" stopOpacity="0.06" />
+                    <stop offset="100%" stopColor="#f0b35a" stopOpacity="0" />
+                  </linearGradient>
+                  <linearGradient
+                    id={`cwWaveStroke-${uid}`}
+                    gradientUnits="userSpaceOnUse"
+                    x1="0"
+                    y1="0"
+                    x2="240"
+                    y2="0"
+                  >
+                    <stop offset="0%" stopColor="#f0b35a" stopOpacity="0.45" />
+                    <stop offset="70%" stopColor="#f0b35a" stopOpacity="0.95" />
+                    <stop offset="100%" stopColor="#ffd796" stopOpacity="1" />
+                  </linearGradient>
+                </defs>
+
+                {/* Whisper-thin astronomical baseline & mid reference tick */}
+                <line
                   x1="0"
-                  y1="6"
-                  x2="0"
-                  y2="38"
-                >
-                  <stop offset="0%" stopColor="#f0b35a" stopOpacity="0.28" />
-                  <stop offset="65%" stopColor="#f0b35a" stopOpacity="0.06" />
-                  <stop offset="100%" stopColor="#f0b35a" stopOpacity="0" />
-                </linearGradient>
-                <linearGradient
-                  id={`cwWaveStroke-${uid}`}
-                  gradientUnits="userSpaceOnUse"
-                  x1="0"
-                  y1="0"
+                  y1="20"
                   x2="240"
-                  y2="0"
-                >
-                  <stop offset="0%" stopColor="#f0b35a" stopOpacity="0.45" />
-                  <stop offset="70%" stopColor="#f0b35a" stopOpacity="0.95" />
-                  <stop offset="100%" stopColor="#ffd796" stopOpacity="1" />
-                </linearGradient>
-              </defs>
-
-              {/* Whisper-thin astronomical baseline & mid reference tick */}
-              <line
-                x1="0"
-                y1="20"
-                x2="240"
-                y2="20"
-                stroke="rgba(238, 233, 223, 0.06)"
-                strokeWidth="0.75"
-                strokeDasharray="2 4"
-                vectorEffect="non-scaling-stroke"
-              />
-              <line
-                x1="0"
-                y1="36.5"
-                x2="240"
-                y2="36.5"
-                stroke="rgba(238, 233, 223, 0.09)"
-                strokeWidth="0.75"
-                vectorEffect="non-scaling-stroke"
-              />
-
-              <g clipPath={`url(#cwWaveClip-${uid})`}>
-                <path ref={inAreaRef} fill={`url(#cwWaveArea-${uid})`} />
-
-                <path
-                  ref={outLineRef}
-                  fill="none"
-                  stroke="#7daef2"
-                  strokeOpacity="0.82"
-                  strokeWidth="1.3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+                  y2="20"
+                  stroke="rgba(238, 233, 223, 0.06)"
+                  strokeWidth="0.75"
+                  strokeDasharray="2 4"
+                  vectorEffect="non-scaling-stroke"
+                />
+                <line
+                  x1="0"
+                  y1="36.5"
+                  x2="240"
+                  y2="36.5"
+                  stroke="rgba(238, 233, 223, 0.09)"
+                  strokeWidth="0.75"
                   vectorEffect="non-scaling-stroke"
                 />
 
-                {/* Soft golden optical bloom under-stroke */}
-                <path
-                  ref={inBloomRef}
-                  fill="none"
-                  stroke="rgba(240, 179, 90, 0.28)"
-                  strokeWidth="4.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
-                />
+                <g clipPath={`url(#cwWaveClip-${uid})`}>
+                  <path ref={inAreaRef} fill={`url(#cwWaveArea-${uid})`} />
 
-                <path
-                  ref={inLineRef}
-                  fill="none"
-                  stroke={`url(#cwWaveStroke-${uid})`}
-                  strokeWidth="1.65"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </g>
+                  <path
+                    ref={outLineRef}
+                    fill="none"
+                    stroke="#7daef2"
+                    strokeOpacity="0.82"
+                    strokeWidth="1.3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
 
-              {/* Live incandescent endpoint beacon */}
-              <g className="cw-wave-beacon">
-                <circle
-                  ref={beaconHaloRef}
-                  cx={WAVE_W - 1.5}
-                  cy={WAVE_H - 6}
-                  r="4.2"
-                  fill="rgba(240, 179, 90, 0.24)"
-                  className="cw-beacon-ring"
-                />
-                <circle
-                  ref={beaconCoreRef}
-                  cx={WAVE_W - 1.5}
-                  cy={WAVE_H - 6}
-                  r="2.1"
-                  fill="#ffe4b5"
-                  stroke="#f0b35a"
-                  strokeWidth="0.9"
-                />
+                  {/* Soft golden optical bloom under-stroke */}
+                  <path
+                    ref={inBloomRef}
+                    fill="none"
+                    stroke="rgba(240, 179, 90, 0.28)"
+                    strokeWidth="4.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+
+                  <path
+                    ref={inLineRef}
+                    fill="none"
+                    stroke={`url(#cwWaveStroke-${uid})`}
+                    strokeWidth="1.65"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </g>
+
+              </svg>
+              <g className="cw-wave-beacon" visibility={hasLiveSample && inSpeed != null && outSpeed != null ? "visible" : "hidden"}>
+                <ChartPoint ref={beaconRef} color="#f0b35a" x="100%" pulse />
               </g>
             </svg>
           </div>

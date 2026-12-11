@@ -8,6 +8,7 @@ import { NodePage } from "./pages/NodePage";
 import { ServiceStatusPage } from "./pages/ServiceStatusPage";
 import type { RouteValue } from "./dstatus-theme";
 import { getDs, useResource, useStore } from "./sdk";
+import { useRangeParams } from "./utils/routeQuery";
 import { installSmoothScroll, syncSmoothScroll } from "./utils/smoothScroll";
 
 function routeDepth(r: RouteValue): number {
@@ -21,6 +22,7 @@ export function App() {
   const configRes = useResource(ds.configuration);
   const config = configRes.data ?? ds.config;
   const route = useStore(ds.router.route);
+  const rangeParams = useRangeParams(route);
   const appearance = useStore(ds.appearance);
   const conn = useStore(ds.connection);
 
@@ -37,10 +39,10 @@ export function App() {
 
   // Track navigation hierarchy direction (init / deep / back / peer) synchronously with zero extra re-render
   const routeKey = `${route.page}:${route.params.sid ?? ""}:${route.params.key ?? ""}`;
-  const navStateRef = useRef<{ key: string; depth: number; dir: NavDirection }>({
+  const navStateRef = useRef({
     key: routeKey,
     depth: routeDepth(route),
-    dir: "init",
+    dir: "init" as NavDirection,
   });
   if (navStateRef.current.key !== routeKey) {
     const nextDepth = routeDepth(route);
@@ -50,7 +52,11 @@ export function App() {
         : nextDepth < navStateRef.current.depth
           ? "back"
           : "peer";
-    navStateRef.current = { key: routeKey, depth: nextDepth, dir };
+    navStateRef.current = {
+      key: routeKey,
+      depth: nextDepth,
+      dir,
+    };
   }
   const navDir = navStateRef.current.dir;
 
@@ -60,32 +66,35 @@ export function App() {
     return installSmoothScroll();
   }, []);
 
-  // Reset scroll synchronously before paint on route change so mobile/desktop never paint 1 frame at old scrollY
+  // The SDK restores the history entry's offset. Drop any inertia from the previous page.
   useLayoutEffect(() => {
-    window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
-    syncSmoothScroll(0);
+    syncSmoothScroll();
   }, [routeKey]);
 
-  // Tactile Astronomical Click Pulse Ring on interactive elements (pure DOM + CSS transform, zero React re-renders)
   useEffect(() => {
-    const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0) return;
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onClick = (event: MouseEvent) => {
+      if (!event.isTrusted || event.button !== 0 || reducedMotion.matches) return;
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest(":disabled, [aria-disabled='true'], [inert]")) return;
       const interactive = target.closest(
-        "button, a, .aura-card, .cw-signal-row, .aura-nq-row, .aura-svc-card",
+        "button, a[href], [role='option'], .aura-card, .cw-signal-row, .aura-nq-row",
       );
       if (!interactive) return;
+      if (interactive.matches("button[aria-pressed], .cw-slide-group > button")) return;
 
+      const keyboardClick = event.detail === 0;
+      const box = keyboardClick ? interactive.getBoundingClientRect() : null;
       const ring = document.createElement("span");
       ring.className = "cw-click-ring";
-      ring.style.left = `${e.clientX}px`;
-      ring.style.top = `${e.clientY}px`;
+      ring.setAttribute("aria-hidden", "true");
+      ring.style.left = `${box ? box.left + box.width / 2 : event.clientX}px`;
+      ring.style.top = `${box ? box.top + box.height / 2 : event.clientY}px`;
       document.body.appendChild(ring);
       window.setTimeout(() => ring.remove(), 480);
     };
-    document.addEventListener("pointerdown", onPointerDown, { passive: true });
-    return () => document.removeEventListener("pointerdown", onPointerDown);
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
   }, []);
 
   const toggleCash = useCallback(() => {
@@ -108,7 +117,7 @@ export function App() {
 
   return (
     <div className="aura-app">
-      <CosmicWebGL routeKey={routeKey} navDir={navDir} />
+      <CosmicWebGL routeKey={routeKey} navDir={navDir} pageTransitions={pageTransitions} />
 
       <Header
         config={config}
@@ -134,7 +143,7 @@ export function App() {
       )}
 
       <div
-        key={pageTransitions ? routeKey : "static"}
+        key={routeKey}
         className={`cw-page-stage ${
           pageTransitions
             ? navDir === "init" && initDone
@@ -145,11 +154,11 @@ export function App() {
       >
         {route.page === "home" && <HomePage config={config} onOpenNode={openNode} />}
 
-        {route.page === "node" && route.params.sid && <NodePage sid={route.params.sid} />}
+        {route.page === "node" && route.params.sid && <NodePage sid={route.params.sid} requestedTab={rangeParams.tab} query={rangeParams.query} />}
 
-        {route.page === "network-quality" && <NetworkQualityPage />}
+        {route.page === "network-quality" && <NetworkQualityPage query={rangeParams.query} />}
 
-        {route.page === "service-status" && <ServiceStatusPage serviceKey={route.params.key} />}
+        {route.page === "service-status" && <ServiceStatusPage serviceKey={route.params.key} query={rangeParams.query} />}
 
         {route.page === "other" && (
           <main className="aura-main">
@@ -159,7 +168,7 @@ export function App() {
                 type="button"
                 className="aura-pill-btn is-active"
                 style={{ marginTop: 14 }}
-                onClick={() => ds.router.navigate("/")}
+                onClick={() => ds.router.navigate(ds.router.href("home"))}
               >
                 返回首页
               </button>

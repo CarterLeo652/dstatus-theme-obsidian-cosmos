@@ -15,6 +15,7 @@ npm run types   # 主控升级后跑一次：从主控拉最新的 SDK 类型到
 npm run pack    # 构建并打包成 out/<id>-<version>.zip
 ```
 
+- **版本号**：每次交付新版安装包时递增主题版本号。常规修复递增补丁版本，同步更新 `manifest.json`、`package.json` 和 `package-lock.json` 的项目版本。
 - **数据来源**：`DSTATUS_TARGET` 默认 `http://localhost:5555`，换别的：`DSTATUS_TARGET=http://主控地址:端口 npm run dev`。主控必须是带主题 SDK 的版本，开发时按游客看到的取，不需要登录（站长登录后同一份数据会更完整，结构不变）。开发服务器把 `/api`、`/ws`、`/_theme-sdk`、`/_ds` 转给主控，并像主控那样出页（注入 SDK、主题身份和首屏数据），所以页面里直接写站内地址。
 - **边缘状态**：开发页面地址加 `?ds_mock=<场景>`：`offline` 全部离线、`empty` 没有节点、`error` 读取失败、`disconnect` 连接中断、`nodes`（加 `&ds_mock_nodes=N` 放大节点数）、`network-off` 无网络探测、`warning` 高占用告警、`expiring` 快到期、`unlimited` 不限量、`denied` 访客无权。
 - **装到站点**：后台「插件」页 › 上传自制主题，选 `out/` 里的 zip；点「预览」只有自己看到，确认后再「启用」。看官方前端：地址加 `?ds_theme=off`。

@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import type { PageHandler, ThemePage } from "./dstatus-theme";
+import { clearRouteRange } from "./utils/routeQuery";
 
 async function bootstrap() {
   const ds = window.DStatusTheme;
@@ -10,7 +11,7 @@ async function bootstrap() {
 
   const handlers: Partial<Record<ThemePage, PageHandler>> = {};
   for (const page of ds.config.pages) {
-    handlers[page] = () => {};
+    handlers[page] = clearRouteRange;
   }
   ds.router.start(handlers, { viewTransition: true });
 

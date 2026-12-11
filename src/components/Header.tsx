@@ -2,8 +2,10 @@ import { Eye, EyeOff, LogIn, Settings } from "lucide-react";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RouteValue, ThemeConfig } from "../dstatus-theme";
 import { getDs, useResource, useStore } from "../sdk";
+import { usePopupPosition } from "../utils/popupPosition";
 import { computeClusterHealth } from "../utils/metrics";
-import { SmoothValue } from "./SmoothTelemetry";
+import { ResourceNotice } from "./ResourceNotice";
+import { MetricValue } from "./SmoothTelemetry";
 
 interface HeaderProps {
   config: ThemeConfig;
@@ -29,7 +31,7 @@ const HeaderWatchNodes = memo(function HeaderWatchNodes({
 }) {
   const ds = getDs();
   const nodesRes = useResource(ds.nodes);
-  const nodes = nodesRes.data?.list ?? [];
+  const nodes = nodesRes.availability === "ok" ? nodesRes.data?.list ?? [] : [];
 
   const watchNodes = useMemo(() => {
     if (!nodes.length) return [];
@@ -44,6 +46,7 @@ const HeaderWatchNodes = memo(function HeaderWatchNodes({
 
   return (
     <div className="aura-popover-list">
+      <ResourceNotice resource={nodesRes} label="节点" />
       <div className="aura-popover-sub">
         {offlineCount > 0 ? "离线节点" : "当前最高 CPU 负载"}
       </div>
@@ -58,10 +61,9 @@ const HeaderWatchNodes = memo(function HeaderWatchNodes({
           {!n.online ? (
             <span className="aura-popover-item-val tone-bad">OFFLINE</span>
           ) : (
-            <SmoothValue
+            <MetricValue
               value={n.cpu.usage}
               format={(v) => `${Math.max(0, v).toFixed(1)}%`}
-              epsilon={0.03}
               className="aura-popover-item-val tone-gold"
             />
           )}
@@ -86,8 +88,8 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
   const conn = useStore(ds.connection);
   const overviewRes = useResource(ds.overview);
   const assetRes = useResource(ds.assetPreview);
-  const overview = overviewRes.data;
-  const assetPreview = assetRes.data;
+  const overview = overviewRes.availability === "ok" ? overviewRes.data : null;
+  const assetPreview = assetRes.availability === "ok" ? assetRes.data : null;
 
   const [healthOpen, setHealthOpen] = useState(false);
   const [healthMounted, setHealthMounted] = useState(false);
@@ -95,6 +97,8 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
   const [assetMounted, setAssetMounted] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const assetPopoverRef = useRef<HTMLDivElement | null>(null);
+  const healthPanel = usePopupPosition(healthOpen && healthMounted, 10);
+  const assetPanel = usePopupPosition(assetOpen && assetMounted, 10);
 
   useEffect(() => {
     if (healthOpen) {
@@ -127,6 +131,10 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        const panel = healthOpen ? healthPanel.current : assetPanel.current;
+        if (panel?.contains(document.activeElement)) {
+          panel.parentElement?.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')?.focus({ preventScroll: true });
+        }
         setHealthOpen(false);
         setAssetOpen(false);
       }
@@ -137,11 +145,11 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
       document.removeEventListener("mousedown", onDocDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [healthOpen, assetOpen]);
+  }, [healthOpen, assetOpen, healthPanel, assetPanel]);
 
   const health = computeClusterHealth(overview);
   const connInfo = connectionMeta(conn.state);
-  const valueDisplayMode = config.home.assetPreview.valueDisplayMode;
+  const valueDisplayMode = useStore(ds.preferences.assetDisplay);
   const primaryAssetVal =
     valueDisplayMode === "created" ? assetPreview?.created : assetPreview?.remaining;
   const showAsset =
@@ -157,17 +165,9 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
   const fmtMoney = (v: number | null | undefined) =>
     v == null ? "—" : ds.format.money(v, assetCurrency, digits).text;
   const maskedMoney = assetCurrency === "USD" ? "$ •••••" : assetCurrency === "EUR" ? "€ •••••" : "¥ •••••";
+  const assetAmount = fmtMoney(primaryAssetVal);
 
-  const dotCls =
-    connInfo.tone === "is-bad"
-      ? "is-bad"
-      : connInfo.tone === "is-warn"
-        ? "is-warn"
-        : health.tone === "bad"
-          ? "is-bad"
-          : health.tone === "warn"
-            ? "is-warn"
-            : "";
+  const dotCls = connInfo.tone || (health.tone === "good" ? "" : `is-${health.tone}`);
 
   const expiringSoon = overview?.expiringSoon ?? [];
 
@@ -189,10 +189,9 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
             <span className={`aura-dot is-pulse ${dotCls}`} />
             <span className="aura-hdr-stat">
               <strong className="aura-hdr-num">
-                <SmoothValue
+                <MetricValue
                   value={overview.online}
                   format={(v) => String(Math.round(v))}
-                  epsilon={0.08}
                 />
               </strong>
               <span className="aura-hdr-dim">/{overview.total}</span>
@@ -203,6 +202,8 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
           {healthMounted && (
             <div
               className={`aura-popover ${healthOpen ? "" : "is-closing"}`}
+              ref={healthPanel}
+              inert={!healthOpen}
               role="dialog"
               aria-label="星群实时遥测"
             >
@@ -213,24 +214,23 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
                 </span>
               </div>
 
+              <ResourceNotice resource={overviewRes} />
               <div className="aura-popover-metrics">
                 <div className="aura-popover-metric">
                   <div className="aura-popover-k">CPU 均值</div>
                   <div className="aura-popover-v">
-                    <SmoothValue
+                    <MetricValue
                       value={overview.resources.cpuAvg}
                       format={(v) => `${Math.max(0, v).toFixed(1)}%`}
-                      epsilon={0.03}
                     />
                   </div>
                 </div>
                 <div className="aura-popover-metric">
                   <div className="aura-popover-k">内存均值</div>
                   <div className="aura-popover-v">
-                    <SmoothValue
+                    <MetricValue
                       value={overview.resources.memoryAvg}
                       format={(v) => `${Math.max(0, v).toFixed(1)}%`}
-                      epsilon={0.03}
                     />
                   </div>
                 </div>
@@ -250,10 +250,9 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
                     <span className="aura-popover-item-name">
                       {overview.todayTraffic.top.name}
                     </span>
-                    <SmoothValue
+                    <MetricValue
                       value={overview.todayTraffic.top.used}
                       format={(v) => ds.format.bytes(Math.max(0, v)).text}
-                      epsilon={1}
                       className="aura-popover-item-val tone-gold"
                     />
                   </button>
@@ -293,8 +292,10 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
                 : "剩余价值 · 点击查看明细"
             }
           >
-            <span key={hideCash ? "masked" : "open"} className="cw-val-flip">
-              {hideCash ? maskedMoney : fmtMoney(primaryAssetVal)}
+            <span className="aura-hdr-value" data-amount-width={assetAmount.replace(/\p{Nd}/gu, "0")} data-mask-width={maskedMoney}>
+              <span key={hideCash ? "masked" : "open"} className="cw-val-flip">
+                {hideCash ? maskedMoney : assetAmount}
+              </span>
             </span>
           </button>
           <button
@@ -310,6 +311,8 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
           {assetMounted && (
             <div
               className={`aura-popover ${assetOpen ? "" : "is-closing"}`}
+              ref={assetPanel}
+              inert={!assetOpen}
               role="dialog"
               aria-label="资产与续费明细"
             >
@@ -326,6 +329,7 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
                 </button>
               </div>
 
+              <ResourceNotice resource={assetRes} />
               <div className="aura-popover-metrics">
                 <div className="aura-popover-metric">
                   <div className="aura-popover-k">剩余价值</div>
@@ -363,10 +367,10 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
                 </div>
               </div>
 
-              {(assetPreview.renewal.total > 0 || expiringSoon.length > 0) && (
+              {expiringSoon.length > 0 && (
                 <div className="aura-popover-list">
                   <div className="aura-popover-sub">
-                    7 天内即将到期 ({expiringSoon.length || assetPreview.renewal.total})
+                    7 天内即将到期 ({expiringSoon.length})
                   </div>
                   {expiringSoon.slice(0, 4).map((item) => (
                     <button
@@ -408,109 +412,93 @@ export const Header = memo(function Header({
   const ds = getDs();
   const brandUid = useId().replace(/:/g, "");
   const siteLogoUrl = config.site.logoUrl || config.site.iconUrl || null;
+  const [unavailableLogo, setUnavailableLogo] = useState<string | null>(null);
+  const showSiteLogo = siteLogoUrl && siteLogoUrl !== unavailableLogo;
+  const headerRef = useRef<HTMLElement>(null);
   const progressRef = useRef<HTMLSpanElement | null>(null);
-  const navRef = useRef<HTMLElement | null>(null);
-  const navSliderRef = useRef<HTMLSpanElement | null>(null);
-  const hasPlacedSliderRef = useRef(false);
-  const navRouteKey = `${route.page}:${route.layout === "standalone" ? "1" : "0"}`;
+  const pendingNav = useRef<string | null>(null);
 
-  // Subtle 1px golden scroll progress rail at header bottom (pure GPU scaleX)
-  useEffect(() => {
-    let raf = 0;
-    const sync = () => {
-      raf = 0;
-      if (!progressRef.current) return;
-      const doc = document.documentElement;
-      const max = Math.max(0, doc.scrollHeight - window.innerHeight);
-      const ratio = max > 20 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-      progressRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
-    };
-    const onScroll = () => {
-      if (!raf) raf = window.requestAnimationFrame(sync);
-    };
-    sync();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll, { passive: true });
-    return () => {
-      if (raf) window.cancelAnimationFrame(raf);
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-    };
-  }, [route.page, route.params.sid, route.params.key]);
-
-  const isStandalone = route.layout === "standalone";
-
-  useLayoutEffect(() => {
-    const nav = navRef.current;
-    const slider = navSliderRef.current;
-    if (!nav || !slider) return;
-
-    const BASE_WIDTH = 48;
-    const toTransform = (pos: { left: number; width: number }) =>
-      `translate3d(${pos.left.toFixed(1)}px, 0, 0) scaleX(${(Math.max(12, pos.width) / BASE_WIDTH).toFixed(4)})`;
-
-    const applyInstant = (pos: { left: number; width: number }) => {
-      slider.style.transition = "none";
-      slider.style.transform = toTransform(pos);
-      slider.style.opacity = "1";
-      void slider.offsetWidth;
-      slider.style.transition = "";
-    };
-
-    const activeEl = nav.querySelector<HTMLElement>(".aura-nav-link.is-active");
-    if (!activeEl) {
-      slider.style.opacity = "0";
-      hasPlacedSliderRef.current = false;
+  // Let the host finish its current snapshot; only the last link tapped in the meantime is needed.
+  function navigateHeader(href: string) {
+    if (document.documentElement.hasAttribute("data-ds-nav")) {
+      pendingNav.current = href;
       return;
     }
-
-    const next = {
-      left: activeEl.offsetLeft + 10,
-      width: Math.max(12, activeEl.offsetWidth - 20),
-    };
-
-    const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
-    if (!hasPlacedSliderRef.current || reduced) {
-      applyInstant(next);
-      hasPlacedSliderRef.current = true;
-    } else {
-      // Pure native CSS transition on GPU transform only: zero WAAPI onfinish/cancel rewind on iOS Safari
-      slider.style.transform = toTransform(next);
-      slider.style.opacity = "1";
-    }
-  }, [navRouteKey, config.navigation.items.length]);
+    pendingNav.current = null;
+    ds.router.navigate(href);
+  }
 
   useEffect(() => {
-    const syncStatic = () => {
-      const nav = navRef.current;
-      const slider = navSliderRef.current;
-      if (!nav || !slider) return;
-      const activeEl = nav.querySelector<HTMLElement>(".aura-nav-link.is-active");
-      if (!activeEl) return;
-      const left = activeEl.offsetLeft + 10;
-      const width = Math.max(12, activeEl.offsetWidth - 20);
-      slider.style.transition = "none";
-      slider.style.transform = `translate3d(${left.toFixed(1)}px, 0, 0) scaleX(${(width / 48).toFixed(4)})`;
-      slider.style.opacity = "1";
-      void slider.offsetWidth;
-      slider.style.transition = "";
-    };
-
-    window.addEventListener("resize", syncStatic);
-    let alive = true;
-    document.fonts?.ready.then(() => {
-      if (alive) syncStatic();
+    const html = document.documentElement;
+    const clear = () => { pendingNav.current = null; };
+    const observer = new MutationObserver(() => {
+      const next = pendingNav.current;
+      if (next === null || html.hasAttribute("data-ds-nav")) return;
+      clear();
+      if (new URL(next, location.href).href !== location.href) ds.router.navigate(next);
     });
-    return () => {
-      alive = false;
-      window.removeEventListener("resize", syncStatic);
+    observer.observe(html, { attributes: true, attributeFilter: ["data-ds-nav"] });
+    const onLinkClick = (event: MouseEvent) => {
+      const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>("a[href]");
+      if (link && link.target !== "_blank" && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) clear();
     };
-  }, []);
+    window.addEventListener("popstate", clear);
+    document.addEventListener("click", onLinkClick, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("popstate", clear);
+      document.removeEventListener("click", onLinkClick, true);
+    };
+  }, [ds]);
+
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const pageShell = header.parentElement;
+    const doc = document.documentElement;
+    const scroller = document.scrollingElement ?? doc;
+    let raf = 0;
+    let lastEdge = -1;
+    const sync = () => {
+      if (!progressRef.current) return;
+      const edge = Math.max(0, header.getBoundingClientRect().bottom);
+      if (edge !== lastEdge) {
+        doc.style.setProperty("--aura-header-edge", `${edge}px`);
+        lastEdge = edge;
+      }
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      const ratio = max > 0 ? Math.min(1, Math.max(0, scroller.scrollTop / max)) : 0;
+      progressRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    };
+    const scheduleSync = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        sync();
+      });
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(header);
+    // Filtering can resize the app shell without moving the viewport or the header.
+    if (pageShell) observer.observe(pageShell);
+    window.addEventListener("scroll", scheduleSync, { passive: true });
+    window.addEventListener("resize", scheduleSync, { passive: true });
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      observer.disconnect();
+      doc.style.removeProperty("--aura-header-edge");
+      window.removeEventListener("scroll", scheduleSync);
+      window.removeEventListener("resize", scheduleSync);
+    };
+  }, [route.page, route.layout, route.params.sid, route.params.key, config.navigation.scroll]);
+
+  const isStandalone = route.layout === "standalone";
 
   if (isStandalone) {
     const standaloneTitle = `${config.serviceStatus.siteName || config.site.name} 服务状态`;
     return (
-      <header className={`aura-header is-standalone ${config.navigation.scroll === "scroll" ? "is-scroll" : ""}`}>
+      <header ref={headerRef} className={`aura-header is-standalone ${config.navigation.scroll === "scroll" ? "is-scroll" : ""}`}>
         <div className="aura-header-inner">
           <a
             href={ds.router.href("service-status")}
@@ -518,12 +506,12 @@ export const Header = memo(function Header({
             onClick={(e) => {
               if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
-                ds.router.navigate(ds.router.href("service-status"));
+                navigateHeader(ds.router.href("service-status"));
               }
             }}
           >
-            {siteLogoUrl ? (
-              <img src={siteLogoUrl} alt="" className="aura-brand-img" />
+            {showSiteLogo ? (
+              <img src={siteLogoUrl} alt="" className="aura-brand-img" onError={() => setUnavailableLogo(siteLogoUrl)} />
             ) : (
               <svg viewBox="0 0 24 24" className="aura-brand-mark" aria-hidden="true">
                 <defs>
@@ -552,35 +540,7 @@ export const Header = memo(function Header({
     );
   }
 
-  const navItems = config.navigation.items.length
-    ? config.navigation.items
-    : [
-        { id: "home", label: "首页", href: "/", icon: null, newWindow: false, themeRoute: true },
-        ...(config.pages.includes("network-quality")
-          ? [
-              {
-                id: "network-quality",
-                label: "网络质量",
-                href: ds.router.href("network-quality"),
-                icon: null,
-                newWindow: false,
-                themeRoute: true,
-              },
-            ]
-          : []),
-        ...(config.pages.includes("service-status")
-          ? [
-              {
-                id: "service-status",
-                label: "服务状态",
-                href: ds.router.href("service-status"),
-                icon: null,
-                newWindow: false,
-                themeRoute: true,
-              },
-            ]
-          : []),
-      ];
+  const navItems = config.navigation.items;
 
   const isNavActive = (href: string) => {
     if (href === "/" || href === ds.router.href("home")) {
@@ -596,7 +556,7 @@ export const Header = memo(function Header({
   };
 
   return (
-    <header className={`aura-header ${config.navigation.scroll === "scroll" ? "is-scroll" : ""}`}>
+    <header ref={headerRef} className={`aura-header ${config.navigation.scroll === "scroll" ? "is-scroll" : ""}`}>
       <div className="aura-header-inner">
         <div className="aura-header-left">
           <a
@@ -605,12 +565,12 @@ export const Header = memo(function Header({
             onClick={(e) => {
               if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
-                ds.router.navigate("/");
+                navigateHeader(config.navigation.logoHref || "/");
               }
             }}
           >
-            {siteLogoUrl ? (
-              <img src={siteLogoUrl} alt="" className="aura-brand-img" />
+            {showSiteLogo ? (
+              <img src={siteLogoUrl} alt="" className="aura-brand-img" onError={() => setUnavailableLogo(siteLogoUrl)} />
             ) : (
               <svg viewBox="0 0 24 24" className="aura-brand-mark" aria-hidden="true">
                 <defs>
@@ -656,7 +616,7 @@ export const Header = memo(function Header({
             <span>{config.site.name}</span>
           </a>
 
-          <nav ref={navRef} className="aura-nav" aria-label="主导航">
+          <nav className="aura-nav" aria-label="主导航">
             {navItems.map((item) => {
               const active = isNavActive(item.href);
               return (
@@ -666,6 +626,7 @@ export const Header = memo(function Header({
                   target={item.newWindow ? "_blank" : undefined}
                   rel={item.newWindow ? "noopener noreferrer" : undefined}
                   className={`aura-nav-link ${active ? "is-active" : ""}`}
+                  aria-current={active ? "location" : undefined}
                   onClick={(e) => {
                     if (
                       item.themeRoute &&
@@ -676,7 +637,7 @@ export const Header = memo(function Header({
                       !e.altKey
                     ) {
                       e.preventDefault();
-                      ds.router.navigate(item.href);
+                      navigateHeader(item.href);
                     }
                   }}
                 >
@@ -684,9 +645,6 @@ export const Header = memo(function Header({
                 </a>
               );
             })}
-            <span className="cw-nav-indicator" aria-hidden="true">
-              <span ref={navSliderRef} className="cw-nav-slider" />
-            </span>
           </nav>
         </div>
 
@@ -712,7 +670,6 @@ export const Header = memo(function Header({
         </div>
       </div>
 
-      {/* 1px Golden Scroll Progress Star-Rail */}
       <span ref={progressRef} className="cw-scroll-rail" aria-hidden="true" />
     </header>
   );

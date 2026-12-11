@@ -124,6 +124,8 @@ export interface TrafficPrecision {
 }
 /** 首页/详情共用流量摘要；未配置由 availability 表达，失败不得补零。 */
 export interface TrafficSummary extends ReadValue {
+    /** 本节点流量换成 KB/GB/TB 的进位（站长按商家计费方式设置，默认 1024）；传给 format.bytes 的第二个参数。累计流量同样按它。 */
+    unitBase: 1024 | 1000;
     /** 已用 B；不可读为 null。 */
     used: number | null;
     /** 配额 B；不限量或未配置/未知为 null，由 unlimited 区分。 */
@@ -417,10 +419,12 @@ export interface NodeView {
     swapState: 'available' | 'disabled' | 'unknown';
     /** 服务端磁盘汇总；无值为 null，禁止主题加总挂载。 */
     disk: UsageValue | null;
-    /** 主列表中使用率最高的硬盘，旧面板可能没有此字段。 */
+    /** 主列表中使用率最高的硬盘，旧面板可能没有此字段。used / total 是这一块盘的容量（旧面板为空）；total 与 disk.total 不同说明不止一块盘，容量要和百分比一起显示时用它。 */
     fullestDisk?: {
         mount: string | null;
         percent: number;
+        used?: number | null;
+        total?: number | null;
     } | null;
     /** 1/5/15 分钟 Load Average；不能从 CPU 使用率替代，无值为 null。 */
     load: [
@@ -832,6 +836,34 @@ export interface CurrentTargetValue {
     /** 目标综合提醒档。 */
     severity: Severity;
 }
+/** 三网单格的回程线路档位：精品 / 优化 / 普通 / 国际绕行。 */
+export type IspRouteTier = 'premium' | 'optimized' | 'standard' | 'weak';
+/** 三网单格的回程线路标签（手动覆盖优先，其次 MTR 自动择优）。 */
+export interface NetworkIspRoute {
+    /** 完整线路名（如 CN2 GIA / 9929 / CMIN2 / 4837 / NTT）。 */
+    label: string;
+    /** 窄屏简短缩写（如 GIA / GT / CTG）。 */
+    short: string;
+    /** 线路档位，用于中性极简层级样式区分。 */
+    tier: IspRouteTier;
+    /** 来源：manual 手动指定 / auto-best 多探针自动择优 / auto 单探针自动识别。 */
+    source: 'manual' | 'auto-best' | 'auto';
+    /** MTR 识别出的原始标签（访客与手动覆盖时省略）。 */
+    tag?: string | null;
+    /** 最近一次 MTR 采样秒时间戳（访客视角省略）。 */
+    sampledAt?: number | null;
+    /** 同运营商探测到的候选线路总数（多探针时存在）。 */
+    candidateCount?: number;
+    /** 候选探测详情（访客视角已脱敏，不含源目标主机名）。 */
+    candidates?: Array<{
+        targetHost?: string;
+        targetName: string;
+        tag?: string | null;
+        label: string;
+        tier: IspRouteTier;
+        sampledAt?: number | null;
+    }>;
+}
 /**
  * 节点在电信、联通、移动其中一网的当前读数（三网显示用）。
  * 与节点综合同一规则，只限定在这一网的线路：新鲜线路等权平均，失败线路不算延迟、算丢包。
@@ -866,6 +898,8 @@ export interface NetworkIspCurrent {
     source?: 'auto' | 'global' | 'override' | 'fallback';
     /** 当前这一网实际汇总的目标显示名（按访客脱敏策略处理）。 */
     targetNames?: string[];
+    /** 当前这一网的回程线路标签（存在手动设置或有效 MTR 时出现）。 */
+    route?: NetworkIspRoute;
     /** 这一网最近 24 个完整小时，形状与口径同 NetworkView.trend24h（当前小时不进图）；没数据的小时为 no-data，新机器早期如实为空。约每小时更新一次。 */
     trend24h: NetworkBucket[];
 }
@@ -2479,8 +2513,8 @@ export interface FormatStateMap {
  * 时间点默认秒，图表 t 是毫秒（调用 dateTime 前由仓提供秒语义或除 1000）；业务日期使用官方时区。
  */
 export interface FormatApi {
-    /** B；3 位有效数字，B/KB/MB/GB/TB，超上限使用有界科学记数。 */
-    bytes(value: number | null | undefined): Formatted;
+    /** B；3 位有效数字，B/KB/MB/GB/TB，超上限使用有界科学记数。节点流量传 TrafficSummary.unitBase（默认 1024）；内存、硬盘不传。 */
+    bytes(value: number | null | undefined, unitBase?: 1024 | 1000): Formatted;
     /** 输入 B/s；输出依官方生效单位 bits/bytes，3 位有效数字。 */
     speed(bytesPerSecond: number | null | undefined): Formatted;
     /** 输入百分数 0–100；digits 缺省时与官方列表一致：100 以下一位小数、以上取整；显式值裁到 0–5 位小数。 */

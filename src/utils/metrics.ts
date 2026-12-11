@@ -37,7 +37,7 @@ const REGION_ZH: Record<string, string> = {
   GLOBAL: "全球节点",
 };
 
-export function getNodeRegion(node: NodeView) {
+export function getNodeRegion(node: Pick<NodeView, "region">) {
   const rawCode = (node.region.code || "").trim().toUpperCase();
   const rawName = (node.region.name || "").trim();
   const key = rawCode || rawName.toUpperCase() || "GLOBAL";
@@ -46,9 +46,9 @@ export function getNodeRegion(node: NodeView) {
 }
 
 export function computeClusterHealth(ov: OverviewValue | null) {
-  if (!ov || ov.total <= 0) {
-    return { tone: "good" as const, label: "全网正常" };
-  }
+  if (!ov) return { tone: "muted" as const, label: "暂无节点概况" };
+  if (ov.total === 0) return { tone: "muted" as const, label: "暂无节点" };
+  if (ov.online === 0) return { tone: "bad" as const, label: "节点全部离线" };
   const criticalCount = ov.healthCounts?.critical ?? 0;
   const warnCount = ov.healthCounts?.warn ?? 0;
   const offlineRatio = ov.offline / ov.total;
@@ -56,13 +56,16 @@ export function computeClusterHealth(ov: OverviewValue | null) {
   if (offlineRatio >= 0.3 || criticalCount >= Math.max(2, Math.ceil(ov.total * 0.25))) {
     return { tone: "bad" as const, label: "高危告警" };
   }
-  if (ov.offline >= 1 || criticalCount >= 1 || warnCount >= 2) {
+  if (ov.offline >= 1 || criticalCount >= 1 || warnCount >= 1) {
     return { tone: "warn" as const, label: "部分告警" };
+  }
+  if (!ov.healthCounts?.ok && ov.resources.cpuAvg == null && ov.resources.memoryAvg == null) {
+    return { tone: "muted" as const, label: "等待监测数据" };
   }
   return { tone: "good" as const, label: "全网正常" };
 }
 
-function severityToTone(
+export function severityToTone(
   sev?: Severity | null,
   fallback?: "good" | "warn" | "bad" | "muted",
 ): "good" | "warn" | "bad" | "muted" {

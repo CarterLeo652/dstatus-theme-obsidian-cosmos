@@ -5,6 +5,7 @@ export type NavDirection = "init" | "deep" | "back" | "peer";
 interface CosmicWebGLProps {
   routeKey: string;
   navDir: NavDirection;
+  pageTransitions: boolean;
 }
 
 const STAR_VERT = `
@@ -471,19 +472,19 @@ interface MeteorState {
   vz: number;
 }
 
-export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: CosmicWebGLProps) {
+export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTransitions }: CosmicWebGLProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const depthTextRef = useRef<HTMLSpanElement | null>(null);
-  const warpCallbackRef = useRef<((dir: NavDirection) => void) | null>(null);
+  const warpCallbackRef = useRef<((dir: NavDirection, animate: boolean) => void) | null>(null);
   const prevRouteRef = useRef<string>(routeKey);
 
   // Trigger directional cosmic camera impulse on every route transition
   useEffect(() => {
     if (prevRouteRef.current !== routeKey) {
       prevRouteRef.current = routeKey;
-      warpCallbackRef.current?.(navDir);
+      warpCallbackRef.current?.(navDir, pageTransitions);
     }
-  }, [routeKey, navDir]);
+  }, [routeKey, navDir, pageTransitions]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -499,6 +500,8 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
     });
     if (!gl) return;
 
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let reducedMotion = motion.matches;
     const isNarrow = window.innerWidth <= 780;
     const starCount = isNarrow ? 15000 : 28000;
     const geom = buildCosmicWebGeometry(starCount);
@@ -621,10 +624,10 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
 
     // Delta-based Z-depth camera: smooth initial aperture focus-in + immune to route scrollTo(0) rewind
     const state = {
-      camZ: (window.scrollY || 0) * 0.011 - 1.2,
+      camZ: (window.scrollY || 0) * 0.011 - (reducedMotion ? 0 : 1.2),
       targetCamZ: (window.scrollY || 0) * 0.011,
       warp: 0,
-      warpTarget: 0.35,
+      warpTarget: reducedMotion ? 0 : 0.35,
       lastScrollY: window.scrollY || 0,
       ignoreScrollUntil: 0,
       mx: 0.5,
@@ -633,9 +636,10 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
       tmy: 0.5,
     };
 
-    warpCallbackRef.current = (dir: NavDirection) => {
-      state.lastScrollY = 0;
+    warpCallbackRef.current = (dir, animate) => {
+      state.lastScrollY = window.scrollY;
       state.ignoreScrollUntil = performance.now() + 260;
+      if (!animate || reducedMotion) return;
       if (dir === "deep") {
         // Gentle forward drift without 1-frame FOV recoil jolt
         state.targetCamZ += 1.6;
@@ -651,7 +655,7 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
 
     const onScroll = () => {
       const y = window.scrollY || 0;
-      if (performance.now() < state.ignoreScrollUntil) {
+      if (reducedMotion || performance.now() < state.ignoreScrollUntil) {
         state.lastScrollY = y;
         return;
       }
@@ -664,7 +668,7 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
 
     const onPointerMove = (e: PointerEvent) => {
       // Mouse-only parallax: touch taps on mobile should never yank the 3D starfield camera
-      if (e.pointerType !== "mouse") return;
+      if (reducedMotion || e.pointerType !== "mouse") return;
       state.tmx = e.clientX / Math.max(1, window.innerWidth);
       state.tmy = e.clientY / Math.max(1, window.innerHeight);
     };
@@ -677,16 +681,14 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
       contextLost = false;
       if (initResources()) {
         resize(true);
+        requestRender();
       }
     };
 
-    const onResize = () => resize(false);
-
-    canvas.addEventListener("webglcontextlost", onContextLost);
-    canvas.addEventListener("webglcontextrestored", onContextRestored);
-    window.addEventListener("resize", onResize);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    const onResize = () => {
+      resize(false);
+      requestRender();
+    };
 
     const meteor: MeteorState = {
       active: false,
@@ -702,17 +704,18 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
     };
 
     let rafId = 0;
-    let startTime: number | null = null;
+    let elapsed = 0;
     let lastRenderAt = 0;
     let lastHudUpdate = -1;
 
+    function requestRender() {
+      if (!rafId && !document.hidden && !contextLost) rafId = window.requestAnimationFrame(render);
+    }
+
     const render = (now: number) => {
-      rafId = window.requestAnimationFrame(render);
+      rafId = 0;
       if (document.hidden || contextLost || !starProg || !nebulaProg || !lineProg) return;
-      if (startTime === null) {
-        startTime = now;
-        lastRenderAt = now - 16;
-      }
+      if (!reducedMotion) requestRender();
 
       // Adaptive frame pacing: full 60fps during scroll/warp/mouse-parallax/meteor, 30fps when serene
       const isInteractive =
@@ -722,11 +725,11 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
         Math.abs(state.tmx - state.mx) > 0.0025 ||
         Math.abs(state.tmy - state.my) > 0.0025 ||
         meteor.active;
-      if (!isInteractive && now - lastRenderAt < 31) return;
+      if (!reducedMotion && lastRenderAt && !isInteractive && now - lastRenderAt < 31) return;
 
-      const dt = Math.min(0.06, Math.max(0.001, (now - lastRenderAt) / 1000));
+      const dt = reducedMotion ? 0 : lastRenderAt ? Math.min(0.06, (now - lastRenderAt) / 1000) : 0.016;
       lastRenderAt = now;
-      const elapsed = Math.max(0, (now - startTime) * 0.001);
+      elapsed += dt;
 
       const camAlpha = 1 - Math.exp(-dt * 4.2);
       state.camZ += (state.targetCamZ - state.camZ) * camAlpha;
@@ -811,7 +814,7 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
       gl.disableVertexAttribArray(sPhase);
 
       // Pass 4: Occasional Warm Ivory-Gold Shooting Star
-      if (!meteor.active && elapsed >= meteor.nextAt) {
+      if (!reducedMotion && !meteor.active && elapsed >= meteor.nextAt) {
         meteor.active = true;
         meteor.startAt = elapsed;
         meteor.duration = 0.72 + Math.random() * 0.35;
@@ -873,7 +876,36 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
       }
     };
 
-    rafId = window.requestAnimationFrame(render);
+    const onMotionChange = () => {
+      reducedMotion = motion.matches;
+      if (reducedMotion) {
+        state.targetCamZ = state.camZ;
+        state.tmx = state.mx;
+        state.tmy = state.my;
+        state.warp = state.warpTarget = 0;
+        meteor.active = false;
+      }
+      lastRenderAt = 0;
+      requestRender();
+    };
+
+    const onVisibilityChange = () => {
+      lastRenderAt = 0;
+      if (document.hidden && rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      requestRender();
+    };
+
+    canvas.addEventListener("webglcontextlost", onContextLost);
+    canvas.addEventListener("webglcontextrestored", onContextRestored);
+    window.addEventListener("resize", onResize);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    motion.addEventListener("change", onMotionChange);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    requestRender();
 
     return () => {
       warpCallbackRef.current = null;
@@ -883,6 +915,8 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir }: Cosmi
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("pointermove", onPointerMove);
+      motion.removeEventListener("change", onMotionChange);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (starVbo) gl.deleteBuffer(starVbo);
       if (nebulaVbo) gl.deleteBuffer(nebulaVbo);
       if (lineVbo) gl.deleteBuffer(lineVbo);

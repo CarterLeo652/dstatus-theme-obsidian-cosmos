@@ -1,10 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 interface FluidHeightBoxProps {
   /** Change this key whenever a tab/filter/search interaction may alter content height. */
   morphKey: string | number;
   durationMs?: number;
   className?: string;
+  /** Reserve the measured result height while the newly selected resource is loading. */
+  pending?: boolean;
+  placeholderHeight?: number;
   children: ReactNode;
 }
 
@@ -19,56 +22,26 @@ export function FluidHeightBox({
   morphKey,
   durationMs = 420,
   className,
+  pending = false,
+  placeholderHeight = 160,
   children,
 }: FluidHeightBoxProps) {
   const outerRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
   const prevHeightRef = useRef<number | null>(null);
-  const prevKeyRef = useRef<string | number>(morphKey);
   const animRef = useRef<Animation | null>(null);
-
-  // Track true settled height passively when not animating
-  useEffect(() => {
-    const inner = innerRef.current;
-    if (!inner || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
-      if (!animRef.current) {
-        prevHeightRef.current = inner.offsetHeight;
-      }
-    });
-    ro.observe(inner);
-    return () => ro.disconnect();
-  }, []);
-
-  useLayoutEffect(() => {
+  const resize = useCallback((toH: number) => {
     const outer = outerRef.current;
     const inner = innerRef.current;
     if (!outer || !inner) return;
-
-    const keyChanged = prevKeyRef.current !== morphKey;
-    prevKeyRef.current = morphKey;
-
-    const toH = inner.offsetHeight;
-    const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
-
-    if (!keyChanged || prevHeightRef.current === null || reduced) {
-      prevHeightRef.current = toH;
-      return;
-    }
-
-    // If mid-animation, read the live animated outer height before cancelling
-    const fromH = animRef.current
-      ? outer.getBoundingClientRect().height
-      : prevHeightRef.current;
-
-    if (animRef.current) {
-      animRef.current.cancel();
-      animRef.current = null;
-    }
-
+    const previous = prevHeightRef.current;
     prevHeightRef.current = toH;
-
-    if (Math.abs(toH - fromH) < 2) {
+    const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+    if (previous === null || (previous === toH && !reduced)) return;
+    const fromH = animRef.current ? outer.getBoundingClientRect().height : previous;
+    animRef.current?.cancel();
+    animRef.current = null;
+    if (reduced || Math.abs(toH - fromH) < 2) {
       outer.style.overflow = "";
       outer.style.height = "";
       return;
@@ -94,7 +67,22 @@ export function FluidHeightBox({
     };
     anim.onfinish = cleanup;
     anim.oncancel = cleanup;
-  }, [morphKey, durationMs]);
+  }, [durationMs]);
+
+  useLayoutEffect(() => {
+    if (innerRef.current) resize(innerRef.current.offsetHeight);
+  }, [morphKey, pending, resize]);
+
+  useLayoutEffect(() => {
+    const inner = innerRef.current;
+    if (!inner || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (animRef.current) resize(inner.offsetHeight);
+      else prevHeightRef.current = inner.offsetHeight;
+    });
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [resize]);
 
   useEffect(() => {
     return () => {
@@ -105,8 +93,11 @@ export function FluidHeightBox({
 
   return (
     <div ref={outerRef} className={className ? `cw-fluid-box ${className}` : "cw-fluid-box"}>
-      <div ref={innerRef} className="cw-fluid-box-inner">
-        {children}
+      <div ref={innerRef} className="cw-fluid-box-inner" aria-busy={pending || undefined}>
+        {pending ? (
+          <div className="cw-skel-panel" aria-label="正在加载" aria-busy="true"
+            style={{ height: prevHeightRef.current || placeholderHeight }} />
+        ) : children}
       </div>
     </div>
   );
@@ -114,6 +105,7 @@ export function FluidHeightBox({
 
 interface FluidCollapseProps {
   open: boolean;
+  returnFocusId?: string;
   /** Keep children mounted during the 360ms closing glide, then unmount cleanly. */
   unmountOnExit?: boolean;
   className?: string;
@@ -126,10 +118,22 @@ interface FluidCollapseProps {
 export function FluidCollapse({
   open,
   unmountOnExit = false,
+  returnFocusId,
   className,
   children,
 }: FluidCollapseProps) {
   const [rendered, setRendered] = useState(open);
+  const collapseRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const panel = collapseRef.current;
+    if (!panel) return;
+    if (!open && returnFocusId && panel.contains(document.activeElement)) {
+      document.getElementById(returnFocusId)?.focus({ preventScroll: true });
+    }
+    panel.inert = !open;
+    panel.setAttribute("aria-hidden", String(!open));
+  }, [open, returnFocusId]);
 
   useEffect(() => {
     if (!unmountOnExit) {
@@ -149,7 +153,7 @@ export function FluidCollapse({
   return (
     <div
       className={`cw-collapse ${open ? "is-open" : ""} ${className || ""}`}
-      aria-hidden={!open}
+      ref={collapseRef}
     >
       <div className="cw-collapse-inner">{showChildren ? children : null}</div>
     </div>

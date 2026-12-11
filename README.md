@@ -57,7 +57,7 @@
 
 适用于带主题 SDK 的 **DStatus 2.26.10 及以上版本**。如果手头已有主题 ZIP，可以直接从第 2 步开始。
 
-1. 准备主题 ZIP。在仓库根目录执行以下命令，安装包会生成在 `out/obsidian-aura-1.0.0.zip`。
+1. 准备主题 ZIP。在仓库根目录执行以下命令，安装包会生成在 `out/obsidian-aura-<版本号>.zip`。
 
    ```bash
    npm ci

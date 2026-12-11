@@ -11,6 +11,7 @@ export interface ScalarTweenOptions {
   initial: number;
   rate?: number;
   epsilon?: number;
+  relativeEpsilon?: number;
   onUpdate: (value: number) => void;
 }
 
@@ -98,6 +99,7 @@ export function createScalarTween(opts: ScalarTweenOptions): ScalarTweenHandle {
   let target = current;
   const rate = opts.rate ?? 7.2;
   const baseEps = opts.epsilon ?? 0.04;
+  const relativeEps = opts.relativeEpsilon ?? 0.00045;
   let onUpdate = opts.onUpdate;
   let destroyed = false;
 
@@ -105,7 +107,7 @@ export function createScalarTween(opts: ScalarTweenOptions): ScalarTweenHandle {
     step(dt: number) {
       if (destroyed) return false;
       const diff = target - current;
-      const eps = Math.max(baseEps, Math.abs(target) * 0.00045);
+      const eps = Math.max(baseEps, Math.abs(target) * relativeEps);
       if (Math.abs(diff) <= eps) {
         current = target;
         onUpdate(current);
@@ -133,7 +135,7 @@ export function createScalarTween(opts: ScalarTweenOptions): ScalarTweenHandle {
         onUpdate(current);
         return;
       }
-      const eps = Math.max(baseEps, Math.abs(target) * 0.00045);
+      const eps = Math.max(baseEps, Math.abs(target) * relativeEps);
       if (Math.abs(target - current) <= eps) {
         current = target;
         activeTasks.delete(task);

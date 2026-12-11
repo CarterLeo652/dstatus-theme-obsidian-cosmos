@@ -1,23 +1,23 @@
 import { Activity, AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, RotateCcw } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useMemo, type CSSProperties } from "react";
+import { ResourceNotice } from "../components/ResourceNotice";
 import { FluidHeightBox } from "../components/FluidHeightBox";
 import { InteractiveChart } from "../components/InteractiveChart";
 import { SlidingPillGroup } from "../components/SlidingPillGroup";
-import { SmoothValue } from "../components/SmoothTelemetry";
+import { MetricValue } from "../components/SmoothTelemetry";
+import { useChartPointer } from "../components/useChartPointer";
+import { useRangeLift } from "../components/useRangeLift";
 import type {
+  RouteParams,
   ServiceHistoryBucket,
   ServiceRange,
   ServiceState,
-  ServiceStatusDetail,
-  ServiceStatusOverview,
 } from "../dstatus-theme";
-import { getDs, useResource } from "../sdk";
-
-// Module-level stale-while-revalidate caches so switching to Service Status never flashes a skeleton or shifts layout
-let cachedServiceOverview: ServiceStatusOverview | null = null;
-const cachedServiceDetails = new Map<string, ServiceStatusDetail>();
+import { getDs, useDisplayedWindow, useResource } from "../sdk";
+import { setRouteRange } from "../utils/routeQuery";
 
 interface ServiceStatusPageProps {
+  query?: RouteParams["query"];
   serviceKey?: string;
 }
 
@@ -35,115 +35,89 @@ function bucketBarClass(state: ServiceState) {
   return "";
 }
 
-function formatBucketStamp(b: ServiceHistoryBucket, range?: ServiceRange): string {
-  const d = new Date(b.startAt * 1000);
-  if (Number.isNaN(d.getTime())) return "";
-  if (range === "24h") {
-    return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:00`;
-  }
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 function UptimeBarStrip({
-  history,
-  range,
+  history: bars,
   ariaLabel,
+  range,
+  pending = false,
 }: {
   history: ServiceHistoryBucket[];
-  range: ServiceRange;
   ariaLabel?: string;
+  range?: ServiceRange;
+  pending?: boolean;
 }) {
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const barsRef = useRef<HTMLDivElement | null>(null);
-  const bars = history.slice(-90);
+  const fm = getDs().format;
   const dataSig = `${bars.length}:${bars[0]?.startAt ?? 0}:${bars[bars.length - 1]?.startAt ?? 0}`;
-  const prevSigRef = useRef<string>(dataSig);
-
-  // Trigger a crisp left-to-right wave cascade the exact moment new range bars arrive
-  useLayoutEffect(() => {
-    const wrap = barsRef.current;
-    const prev = prevSigRef.current;
-    prevSigRef.current = dataSig;
-    if (!wrap || prev === dataSig) return;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-
-    const items = Array.from(wrap.children) as HTMLElement[];
-    const n = items.length;
-    const spreadMs = Math.min(200, n * 6);
-    for (let i = 0; i < n; i++) {
-      const delay = n > 1 ? (i / (n - 1)) * spreadMs : 0;
-      items[i].animate(
-        [
-          { opacity: 0.14, transform: "scaleY(0.18)", transformOrigin: "center bottom" },
-          { opacity: 1, transform: "scaleY(1)", transformOrigin: "center bottom" },
-        ],
-        {
-          duration: 380,
-          delay,
-          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-          fill: "backwards",
-        },
-      );
-    }
-  }, [dataSig]);
+  const { selected: hoverIdx, ref: barsRef, handlers } = useChartPointer(bars.length, "bucket", pending ? "pending" : dataSig);
+  useRangeLift(barsRef, bars.length ? range : undefined);
 
   const hovered = hoverIdx != null ? bars[hoverIdx] : null;
   const pct = hoverIdx != null && bars.length > 0 ? ((hoverIdx + 0.5) / bars.length) * 100 : 0;
-  const alignCls = pct > 76 ? "is-right" : pct < 24 ? "is-left" : "";
+
+  if (!bars.length) return <div className="uptime-empty">暂无历史记录</div>;
+
+  const sampledBuckets = bars.filter((bucket) => bucket.quality !== "no-data").length;
+  const hasMissingSamples = sampledBuckets < bars.length;
+  const historyUnit = range === "24h" || range === "7d" ? "小时" : "天";
 
   return (
-    <div
-      className="uptime-bars-wrap"
-      onPointerLeave={() => setHoverIdx(null)}
-    >
-      <div ref={barsRef} className="uptime-bars" aria-label={ariaLabel}>
-        {bars.map((b, i) => (
-          <span
-            key={i}
-            className={`uptime-bar ${bucketBarClass(b.state)} ${hoverIdx === i ? "is-hovered" : ""}`}
-            onPointerEnter={() => setHoverIdx(i)}
-          />
-        ))}
-      </div>
-      {hovered && (
+    <div className="uptime-history" inert={pending}>
+      <div className="uptime-bars-wrap">
         <div
-          className={`cw-bar-tip ${alignCls}`}
-          style={
-            alignCls === "is-right"
-              ? { right: `${Math.max(0, 100 - pct).toFixed(2)}%` }
-              : { left: `${pct.toFixed(2)}%` }
-          }
+          ref={barsRef}
+          className="uptime-bars"
+          role="group"
+          aria-label={ariaLabel}
+          style={{ "--bucket-count": bars.length } as CSSProperties}
+          {...handlers}
         >
-          <span className="tone-muted">{formatBucketStamp(hovered, range)}</span>
-          <span className="cw-bar-tip-sep">·</span>
-          <span className={stateBadgeClass(hovered.state)}>
-            {hovered.availabilityPct != null
-              ? `可用率 ${hovered.availabilityPct.toFixed(2)}%`
-              : "暂无采样"}
-          </span>
-          {hovered.latencyMs != null && (
-            <>
-              <span className="cw-bar-tip-sep">·</span>
-              <span className="tone-gold">{Math.round(hovered.latencyMs)} ms</span>
-            </>
-          )}
+          {bars.map((b, i) => (
+            <span
+              key={i}
+              className={`uptime-bar ${b.quality === "no-data" ? "" : bucketBarClass(b.state)} ${hoverIdx === i ? "is-hovered" : ""}`}
+            />
+          ))}
+        </div>
+        {hovered && (
+          <div
+            role="status"
+            className="cw-bar-tip"
+            style={{ "--bucket-position": `${pct}%` } as CSSProperties}
+          >
+            <span className="tone-muted uptime-tip-dates">{fm.dateTimeRange(hovered.startAt, hovered.endAt).text}</span>
+            {hovered.quality === "no-data" ? (
+              <span>该时段暂无采样记录</span>
+            ) : (
+              <>
+                <span className={stateBadgeClass(hovered.state)}>{fm.serviceState(hovered.state).text}</span>
+                {hovered.availabilityPct != null && <span>可用率 {fm.percent(hovered.availabilityPct, 2).text}</span>}
+                {hovered.latencyMs != null && (
+                  <>
+                    <span className="cw-bar-tip-sep">·</span>
+                    <span className="tone-gold">{fm.latency(hovered.latencyMs).text}</span>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="uptime-axis">
+        <span>{fm.dateTime(bars[0].startAt, "datetime").text}</span>
+        <span>{fm.dateTime(bars[bars.length - 1].endAt, "datetime").text}</span>
+      </div>
+      {(range || hasMissingSamples) && (
+        <div className="uptime-coverage-note">
+          {hasMissingSamples ? `有采样记录 ${sampledBuckets}/${bars.length} ${historyUnit}` : null}
         </div>
       )}
     </div>
   );
 }
 
-function rangeStartLabel(range: ServiceRange, mobile: boolean): string {
-  if (range === "24h") return mobile ? "近 12 小时" : "24 小时前";
-  if (range === "7d") return mobile ? "近 4 天" : "7 天前";
-  return mobile ? "近 45 天" : "90 天前";
-}
-
-function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
+function ServiceDetailView({ serviceKey, name, range }: { serviceKey: string; name?: string; range: ServiceRange }) {
   const ds = getDs();
   const fm = ds.format;
-  const [range, setRange] = useState<ServiceRange>("7d");
-  const mainRef = useRef<HTMLElement | null>(null);
 
   const store = useMemo(
     () => ds.serviceStatus.service(serviceKey).history(range),
@@ -151,32 +125,17 @@ function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
   );
   const res = useResource(store);
 
-  const lastDetailRef = useRef<{ key: string; data: ServiceStatusDetail | null }>({
-    key: serviceKey,
-    data: cachedServiceDetails.get(serviceKey) ?? null,
-  });
-  if (lastDetailRef.current.key !== serviceKey) {
-    lastDetailRef.current = { key: serviceKey, data: cachedServiceDetails.get(serviceKey) ?? null };
-  }
-  if (res.availability === "ok" && res.data) {
-    lastDetailRef.current = { key: serviceKey, data: res.data };
-    cachedServiceDetails.set(serviceKey, res.data);
-  }
-  const detail =
-    res.data ?? (res.phase === "loading" && res.availability === "ok" ? lastDetailRef.current.data : null);
+  const result = res.availability === "ok" && res.data?.range === range && res.data.service.key === serviceKey ? res.data : null;
+  const loading = !result && res.availability === "ok" && res.phase === "loading";
+  const failedRange = !result && res.availability === "ok" && !loading && res.error != null;
+  const detail = useDisplayedWindow(serviceKey, result, loading || failedRange);
+  const displayedRange = detail?.range ?? range;
+  const hasLatency = detail?.latencySeries.latencyMs.some(Number.isFinite);
+  const windowStatus = detail && (loading || failedRange)
+    ? `${loading ? `正在加载 ${range}` : `${range} 读取失败`} · 显示 ${displayedRange}`
+    : "";
 
-  if (res.phase === "loading" && !detail) {
-    return (
-      <main className="aura-main">
-        <div className="aura-beam-shell">
-          <div className="cw-skel-panel" style={{ height: 220 }} />
-        </div>
-        <div className="cw-skel-panel" style={{ height: 180 }} />
-      </main>
-    );
-  }
-
-  if (!detail) {
+  if (!detail && !loading) {
     const msg =
       res.availability !== "ok"
         ? fm.availability(res.availability).text
@@ -212,7 +171,8 @@ function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
   }
 
   return (
-    <main ref={mainRef} className="aura-main">
+    <main className="aura-main" aria-busy={loading}>
+      <ResourceNotice resource={res} label="服务历史" />
       <div className="aura-beam-shell">
         <section className="aura-page-head">
           <div className="aura-page-head-row">
@@ -231,7 +191,8 @@ function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
                   key={r}
                   type="button"
                   className={`aura-pill-btn ${range === r ? "is-active" : ""}`}
-                  onClick={() => setRange(r)}
+                  aria-pressed={range === r}
+                  onClick={() => setRouteRange(r)}
                 >
                   {r}
                 </button>
@@ -240,86 +201,98 @@ function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
           </div>
 
           <div>
-            <div className="aura-page-eyebrow">SERVICE UPTIME · DETAIL</div>
-            <h1 className="aura-page-title">{detail.service.name}</h1>
+            <div className="aura-page-eyebrow aura-svc-window-status">
+              <span aria-hidden={Boolean(windowStatus)}>SERVICE UPTIME · DETAIL</span>
+              <span>
+                <span role="status">{windowStatus}</span>
+                {failedRange && res.error && (
+                  <button type="button" className="aura-svc-retry" onClick={() => void res.refresh()}
+                    title={fm.error(res.error).text}>
+                    重试
+                  </button>
+                )}
+              </span>
+            </div>
+            <h1 className="aura-page-title">{detail?.service.name ?? name ?? "服务状态"}</h1>
           </div>
 
-          <div className="aura-kv-grid aura-kv-grid-2">
+          <div className="aura-kv-grid aura-kv-grid-2 aura-svc-detail-metrics">
             <div className="aura-kv-item">
               <div className="aura-kv-k">当前状态</div>
-              <div className={`aura-kv-v ${stateBadgeClass(detail.service.state)}`}>
-                {fm.serviceState(detail.service.state).text}
+              <div className={`aura-kv-v ${stateBadgeClass(detail?.service.state ?? "unknown")}`}>
+                {detail ? fm.serviceStatus(detail.service, "label").text : "—"}
               </div>
             </div>
             <div className="aura-kv-item">
-              <div className="aura-kv-k">区间可用率 ({range})</div>
+              <div className="aura-kv-k">已观测可用率 ({displayedRange})</div>
               <div className="aura-kv-v">
-                <SmoothValue
-                  value={detail.summary.availabilityPct}
+                <MetricValue
+                  value={detail?.summary.availabilityPct}
                   format={(v) => `${Math.max(0, Math.min(100, v)).toFixed(2)}%`}
-                  epsilon={0.004}
-                  resetKey={serviceKey}
                 />
               </div>
             </div>
             <div className="aura-kv-item">
               <div className="aura-kv-k">平均响应延迟</div>
               <div className="aura-kv-v">
-                <SmoothValue
-                  value={detail.summary.latencyMs}
+                <MetricValue
+                  value={detail?.summary.latencyMs}
                   format={(v) => fm.latency(Math.max(0, v)).text}
-                  epsilon={0.08}
-                  resetKey={serviceKey}
                 />
               </div>
             </div>
             <div className="aura-kv-item">
               <div className="aura-kv-k">故障次数</div>
               <div className="aura-kv-v">
-                <SmoothValue
-                  value={detail.summary.incidentCount}
+                <MetricValue
+                  value={detail?.summary.incidentCount}
                   format={(v) => String(Math.max(0, Math.round(v)))}
-                  epsilon={0.08}
-                  resetKey={serviceKey}
                 />
               </div>
             </div>
           </div>
 
-          <div>
-            <UptimeBarStrip history={detail.history} range={range} ariaLabel="服务历史健康条" />
-            <div className="uptime-axis">
-              <span className="uptime-axis-desk">{rangeStartLabel(range, false)}</span>
-              <span className="uptime-axis-mob">{rangeStartLabel(range, true)}</span>
-              <span>今日</span>
-            </div>
-          </div>
+          {detail ? (
+            <UptimeBarStrip history={detail.history} range={displayedRange} pending={loading} ariaLabel="服务历史健康条" />
+          ) : (
+            <div className="cw-skel-panel uptime-loading" role="status" aria-label="正在加载服务历史" />
+          )}
         </section>
       </div>
 
-      <section className="aura-panel">
+      <section className="aura-panel" inert={loading && !!detail}>
         <div className="aura-panel-head">
-          <div className="aura-panel-title">响应延迟曲线 ({range})</div>
+          <div className="aura-panel-title">响应延迟曲线 ({displayedRange})</div>
         </div>
-        <div>
-          <InteractiveChart
-            series={[{ label: "响应延迟", color: "#f0b35a", data: detail.latencySeries.latencyMs }]}
-            timestamps={detail.latencySeries.t}
-            viewWidth={760}
-            height={140}
-            minScale={50}
-            peakLabel="峰值"
-            formatVal={(v) => fm.latency(Math.max(0, v)).text}
-            yExponent={0.6}
-          />
-        </div>
+        <FluidHeightBox
+          morphKey={displayedRange}
+          pending={loading && !detail}
+          placeholderHeight={193}
+        >
+          {hasLatency && detail ? (
+            <InteractiveChart
+              revealOnMount
+              selectionKey={displayedRange}
+              series={[{ label: "响应延迟", color: "#f0b35a", data: detail.latencySeries.latencyMs }]}
+              timestamps={detail.latencySeries.t}
+              viewWidth={760}
+              height={140}
+              minScale={50}
+              peakLabel="峰值"
+              formatVal={(v) => fm.latency(Math.max(0, v)).text}
+              yExponent={0.6}
+            />
+          ) : (
+            <div className="uptime-empty">该时段暂无成功探测样本</div>
+          )}
+        </FluidHeightBox>
       </section>
 
       <FluidHeightBox
-        morphKey={`${range}:${detail.notableIncidents.length}:${detail.briefIncidentCount}`}
+        morphKey={detail ? `${displayedRange}:${detail.notableIncidents.length}:${detail.briefIncidentCount}` : "loading"}
       >
-        {(detail.notableIncidents.length > 0 || detail.briefIncidentCount > 0) && (
-          <section className="aura-panel">
+        {detail && (detail.notableIncidents.length > 0 || detail.briefIncidentCount > 0) && (
+          <section className="aura-panel cw-foot-swap">
             <div className="aura-panel-head">
               <div className="aura-panel-title">近期故障事件</div>
               {detail.briefIncidentCount > 0 && (
@@ -353,21 +326,24 @@ function ServiceDetailView({ serviceKey }: { serviceKey: string }) {
   );
 }
 
-export function ServiceStatusPage({ serviceKey }: ServiceStatusPageProps) {
+export function ServiceStatusPage({ serviceKey, query }: ServiceStatusPageProps) {
   const ds = getDs();
   const fm = ds.format;
   const ovRes = useResource(ds.serviceStatus.overview);
-  if (ovRes.availability === "ok" && ovRes.data) {
-    cachedServiceOverview = ovRes.data;
-  }
-  const ov =
-    ovRes.data ?? (ovRes.phase === "loading" && ovRes.availability === "ok" ? cachedServiceOverview : null);
+  const ov = ovRes.availability === "ok" ? ovRes.data : null;
 
   if (serviceKey) {
-    return <ServiceDetailView serviceKey={serviceKey} />;
+    return (
+      <ServiceDetailView
+        key={serviceKey}
+        serviceKey={serviceKey}
+        range={query?.range === "24h" || query?.range === "90d" ? query.range : "7d"}
+        name={ov?.services.find((s) => s.key === serviceKey)?.name}
+      />
+    );
   }
 
-  if (ovRes.phase === "loading" && !ov) {
+  if (ovRes.phase === "loading" && ovRes.availability === "ok" && !ovRes.error && !ov) {
     return (
       <main className="aura-main">
         <div className="aura-beam-shell">
@@ -414,6 +390,7 @@ export function ServiceStatusPage({ serviceKey }: ServiceStatusPageProps) {
 
   return (
     <main className="aura-main">
+      <ResourceNotice resource={ovRes} label="服务总览" />
       <div className="aura-beam-shell">
         <section className="aura-page-head">
           <div className="aura-page-head-row">
@@ -434,21 +411,19 @@ export function ServiceStatusPage({ serviceKey }: ServiceStatusPageProps) {
               <div>
                 <div className="aura-svc-stat-k">正常服务</div>
                 <div className="aura-svc-stat-v">
-                  <SmoothValue
+                  <MetricValue
                     value={ov.operationalCount}
                     format={(v) => String(Math.max(0, Math.round(v)))}
-                    epsilon={0.08}
                   />{" "}
                   / {ov.serviceCount}
                 </div>
               </div>
               <div>
-                <div className="aura-svc-stat-k">90 天可用率</div>
+                <div className="aura-svc-stat-k">90 天已观测可用率</div>
                 <div className="aura-svc-stat-v tone-good">
-                  <SmoothValue
+                  <MetricValue
                     value={ov.availabilityPct}
                     format={(v) => `${Math.max(0, Math.min(100, v)).toFixed(2)}%`}
-                    epsilon={0.004}
                   />
                 </div>
               </div>
@@ -477,9 +452,8 @@ export function ServiceStatusPage({ serviceKey }: ServiceStatusPageProps) {
             <article
               key={svc.key}
               className="aura-svc-card"
-              onClick={() => ds.router.navigate(ds.router.href("service-status", { key: svc.key }))}
             >
-              <div className="aura-page-head-row">
+              <a className="aura-page-head-row aura-svc-link" href={ds.router.href("service-status", { key: svc.key })} aria-label={svc.name}>
                 <div>
                   <div
                     style={{
@@ -500,34 +474,21 @@ export function ServiceStatusPage({ serviceKey }: ServiceStatusPageProps) {
                   )}
                 </div>
 
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    fontFamily: "var(--font-mono)",
-                  }}
-                >
+                <div className="aura-svc-link-meta">
                   <span className={stateBadgeClass(svc.state)} style={{ fontWeight: 700, fontSize: 12 }}>
                     {fm.serviceStatus(svc, "label").text}
                   </span>
                   <span style={{ fontSize: 12.5, fontWeight: 650 }}>
-                    <SmoothValue
+                    <MetricValue
                       value={svc.availabilityPct}
                       format={(v) => `${Math.max(0, Math.min(100, v)).toFixed(2)}%`}
-                      epsilon={0.004}
                     />
                   </span>
                   <ChevronRight size={14} className="aura-svc-chev" aria-hidden="true" />
                 </div>
-              </div>
+              </a>
 
-              <UptimeBarStrip history={svc.history} range="90d" ariaLabel="服务历史健康条" />
-              <div className="uptime-axis">
-                <span className="uptime-axis-desk">90 天前</span>
-                <span className="uptime-axis-mob">近 45 天</span>
-                <span>今日</span>
-              </div>
+              <UptimeBarStrip history={svc.history} ariaLabel={`${svc.name} 服务历史健康条`} />
             </article>
           ))}
         </div>
@@ -542,7 +503,7 @@ export function ServiceStatusPage({ serviceKey }: ServiceStatusPageProps) {
             {ov.recentIncidents.map((inc, idx) => (
               <div key={`${inc.serviceKey}-${inc.startedAt}-${idx}`} className="aura-kv-item">
                 <div style={{ fontWeight: 650, fontSize: 13 }}>
-                  {inc.serviceName} · {fm.serviceIncident(inc, "title").text}
+                  {fm.serviceIncident(inc, "title").text}
                 </div>
                 <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
                   {fm.serviceIncident(inc, "span").text}
