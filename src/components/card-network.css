@@ -100,26 +100,26 @@
   color: var(--text-muted);
 }
 
-/* Aggregate Layout: 3-zone rhythm (Latency col + Loss col + 24h micro-waveform, exact 40px) */
+/* Aggregate Layout: 3-column top-aligned rhythm (Latency | Loss | 24h Trend, exact 40px) */
 
 .cw-card-network-aggregate {
   display: grid;
-  grid-template-columns: minmax(68px, auto) minmax(108px, 1fr);
-  column-gap: 16px;
-  align-items: center;
+  grid-template-columns: minmax(64px, auto) minmax(112px, 1fr);
+  column-gap: 14px;
+  align-items: stretch;
   height: 40px;
 }
 
 .cw-card-network-aggregate[data-dual="true"] {
-  grid-template-columns: minmax(64px, auto) minmax(44px, auto) minmax(96px, 1fr);
+  grid-template-columns: minmax(60px, auto) minmax(42px, auto) minmax(104px, 1fr);
 }
 
 .cw-cn-agg-col {
   display: grid;
-  grid-template-rows: 13px 17px;
+  grid-template-rows: 13px 1fr;
   row-gap: 4px;
   min-width: 0;
-  align-items: baseline;
+  align-items: end;
 }
 
 .cw-cn-agg-col .cw-cn-num {
@@ -127,15 +127,28 @@
 }
 
 .cw-cn-agg-wave {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
+  display: grid;
+  grid-template-rows: 13px 1fr;
+  row-gap: 4px;
+  min-width: 0;
+  align-items: end;
+}
+
+.cw-cn-wave-lbl {
+  justify-self: end;
+  color: rgba(115, 110, 101, 0.88);
+  letter-spacing: 0.02em;
+}
+
+.cw-cn-wave-slot {
+  width: 100%;
+  padding-right: 2px;
   min-width: 0;
 }
 
 .cw-cn-wave {
   width: 100%;
-  height: 30px;
+  height: 22px;
   display: block;
   overflow: visible;
   color: rgba(126, 201, 169, 0.78);

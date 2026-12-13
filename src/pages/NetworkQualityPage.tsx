@@ -197,8 +197,8 @@ function ExpandedNodeSeries({
                 }
               >
                 <span
-                  className="aura-nq-target-dot"
-                  style={{ color: dotColor, background: "currentColor", visibility: active ? "visible" : "hidden" }}
+                  className={`aura-nq-target-dot ${active ? "is-active" : ""}`}
+                  style={dotColor ? { color: dotColor, background: "currentColor" } : undefined}
                   aria-hidden="true"
                 />
                 <span className="aura-nq-target-name">{target.name}</span>

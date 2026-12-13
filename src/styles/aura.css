@@ -22,6 +22,7 @@
 
   --chart-grid: rgba(238, 233, 223, 0.08);
   --chart-cursor: rgba(240, 179, 90, 0.55);
+  --chart-dot-stroke: #0a0a0b;
 
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
@@ -62,7 +63,6 @@ html[data-ds-nav="back"] {
 /* The host captures the page stage as "root". Animate the pixels it presents. */
 html[data-ds-nav]::view-transition-old(root),
 html[data-ds-nav]::view-transition-new(root) {
-  mix-blend-mode: plus-lighter;
   animation: cw-route-out var(--aura-route-duration) var(--aura-route-ease) both;
 }
 
@@ -389,38 +389,38 @@ html[data-ds-nav] .cw-page-stage {
 /* Initial Opening Ceremony: unhurried 3-beat Astronomical Aperture Reveal */
 
 .cw-page-stage.is-dir-init .cw-eyebrow {
-  animation: cw-aperture-in 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.04s both;
+  animation: cw-aperture-in 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.04s backwards;
 }
 
 .cw-page-stage.is-dir-init .cw-eyebrow-rule {
   transform-origin: left center;
-  animation: cw-hair-draw 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
+  animation: cw-hair-draw 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.14s backwards;
 }
 
 .cw-page-stage.is-dir-init .cw-hero-head {
-  animation: cw-aperture-in 0.84s cubic-bezier(0.16, 1, 0.3, 1) 0.12s both;
+  animation: cw-aperture-in 0.84s cubic-bezier(0.16, 1, 0.3, 1) 0.12s backwards;
 }
 
 .cw-page-stage.is-dir-init .cw-metrics-strip {
-  animation: cw-aperture-in 0.82s cubic-bezier(0.16, 1, 0.3, 1) 0.24s both;
+  animation: cw-aperture-in 0.82s cubic-bezier(0.16, 1, 0.3, 1) 0.24s backwards;
 }
 
 .cw-page-stage.is-dir-init .cw-metrics-strip::before,
 .cw-page-stage.is-dir-init .cw-metrics-strip::after {
   transform-origin: left center;
-  animation: cw-hair-draw 0.95s cubic-bezier(0.16, 1, 0.3, 1) 0.28s both;
+  animation: cw-hair-draw 0.95s cubic-bezier(0.16, 1, 0.3, 1) 0.28s backwards;
 }
 
 .cw-page-stage.is-dir-init .cw-region-row {
-  animation: cw-aperture-in 0.78s cubic-bezier(0.16, 1, 0.3, 1) 0.34s both;
+  animation: cw-aperture-in 0.78s cubic-bezier(0.16, 1, 0.3, 1) 0.34s backwards;
 }
 
 .cw-page-stage.is-dir-init .aura-toolbar {
-  animation: cw-card-settle 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.38s both;
+  animation: cw-card-settle 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.38s backwards;
 }
 
 .cw-page-stage.is-dir-init .aura-card {
-  animation: cw-card-settle 0.74s cubic-bezier(0.16, 1, 0.3, 1) calc(0.42s + var(--card-i, 0) * 58ms) both;
+  animation: cw-card-settle 0.74s cubic-bezier(0.16, 1, 0.3, 1) calc(0.42s + var(--card-i, 0) * 58ms) backwards;
 }
 
 .cw-click-ring {
@@ -441,7 +441,7 @@ html[data-ds-nav] .cw-page-stage {
 }
 
 .cw-grid-morph {
-  animation: cw-panel-swap 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cw-panel-swap 0.34s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 @keyframes cw-foot-swap {
@@ -1256,6 +1256,10 @@ html[data-ds-nav] .cw-page-stage {
   contain: layout style;
 }
 
+.cw-hero:has(.cw-home-health-report) {
+  z-index: 45;
+}
+
 .cw-hero-inner {
   width: 100%;
   display: flex;
@@ -1264,9 +1268,15 @@ html[data-ds-nav] .cw-page-stage {
 }
 
 .cw-hero-top {
+  position: relative;
+  z-index: 4;
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.cw-hero-top:has(.cw-home-health-report) {
+  z-index: 40;
 }
 
 .cw-hero-top.has-globe {
@@ -1413,8 +1423,14 @@ html[data-ds-nav] .cw-page-stage {
 }
 
 .cw-hero-head {
+  position: relative;
+  z-index: 5;
   display: flex;
   flex-direction: column;
+}
+
+.cw-hero-head:has(.cw-home-health-report) {
+  z-index: 45;
 }
 
 .cw-hero-figure {
@@ -1671,20 +1687,6 @@ html[data-ds-nav] .cw-page-stage {
 }
 
 /* Open Hairline Telemetry Strip (Zero Heavy Opaque Boxes) */
-
-@keyframes cw-beacon-pulse {
-  0%,
-  100% {
-    opacity: 0.22;
-  }
-  50% {
-    opacity: 0.52;
-  }
-}
-
-.cw-beacon-ring {
-  animation: cw-beacon-pulse 2.6s ease-in-out infinite;
-}
 
 .cw-metrics-strip {
   position: relative;
@@ -4201,6 +4203,19 @@ html[data-ds-nav] .cw-page-stage {
   border-radius: 50%;
   flex-shrink: 0;
   box-shadow: 0 0 6px currentColor;
+  transition:
+    width 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-right 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease,
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aura-nq-target-dot:not(.is-active) {
+  width: 0;
+  margin-right: -7px;
+  opacity: 0;
+  transform: scale(0.3);
+  box-shadow: none;
 }
 
 .aura-net-controls {
@@ -4270,29 +4285,15 @@ html[data-ds-nav] .cw-page-stage {
 
 .aura-nq-target-readings {
   display: inline-flex;
-  gap: 7px;
+  align-items: baseline;
+  gap: 6px;
   flex: none;
   font-variant-numeric: tabular-nums;
 }
 
 .aura-nq-target-reading {
-  display: inline-grid;
+  display: inline-flex;
   white-space: nowrap;
-}
-
-.aura-nq-target-reading::after {
-  content: attr(data-placeholder);
-  visibility: hidden;
-  font-weight: 600;
-}
-
-.aura-nq-target-reading > span,
-.aura-nq-target-reading::after {
-  grid-area: 1 / 1;
-}
-
-.aura-nq-target-reading[data-unshown] {
-  visibility: hidden;
 }
 
 .aura-nq-target-ms {
@@ -4919,6 +4920,21 @@ html[data-ds-nav] .cw-page-stage {
 }
 
 @media (max-width: 780px) {
+  html {
+    --aura-route-duration: 210ms;
+    --aura-route-offset: 0px;
+    --aura-route-exit: 0px;
+  }
+
+  html[data-ds-nav="back"] {
+    --aura-route-offset: 0px;
+    --aura-route-exit: 0px;
+  }
+
+  .cw-page-stage {
+    view-transition-name: none;
+  }
+
   .aura-main {
     padding: 0 16px 48px;
     gap: 16px;

@@ -1,7 +1,7 @@
 {
   "name": "obsidian-aura",
   "private": true,
-  "version": "1.0.17",
+  "version": "1.0.19",
   "type": "module",
   "description": "黑金配色的服务器监控主题。在星图上查看节点分布，跟踪资源占用、三网延迟与服务状态。",
   "scripts": {

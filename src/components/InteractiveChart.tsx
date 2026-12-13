@@ -243,14 +243,21 @@ export const InteractiveChart = memo(function InteractiveChart({
   // re-selection reverses the same layer's opacity transition.
   const seriesIds = JSON.stringify(norm.map((item) => item.id));
   const [retained, setRetained] = useState(norm);
-  const entering = useMemo(() => new Set(norm.filter((item) => !retained.some((old) => old.id === item.id)).map((item) => item.id)), [seriesIds]);
+  const entering = useMemo(() => {
+    const prevIds = new Set(retained.map((old) => old.id));
+    return new Set(norm.filter((item) => !prevIds.has(item.id)).map((item) => item.id));
+  }, [norm, retained]);
   const layers = [...norm, ...retained.filter((item) => !norm.some((active) => active.id === item.id))];
   // Selection order can change without changing a line. Keep its visual weight tied to its palette slot.
   const emphasizedId = (selectedSeriesIds ? layers.find((line) => line.color === LINE_COLORS[0]) : layers[0])?.id;
   const drawingLayers = layers.map((line, index) => ({ line, index }));
   if (selectedSeriesIds) {
     // Coincident lines and points should also keep their relative paint order.
-    drawingLayers.sort((a, b) => LINE_COLORS.indexOf(a.line.color) - LINE_COLORS.indexOf(b.line.color));
+    const paletteRank = (color: string) => {
+      const rank = LINE_COLORS.indexOf(color);
+      return rank >= 0 ? rank : LINE_COLORS.length;
+    };
+    drawingLayers.sort((a, b) => paletteRank(a.line.color) - paletteRank(b.line.color));
   }
 
   const pointer = useChartPointer(pointCount, "point", JSON.stringify([selectionKey, selectedSeriesIds]));
@@ -706,7 +713,7 @@ export const InteractiveChart = memo(function InteractiveChart({
                   <ChartPoint className="chart-end-dot" color={c.color} pulse={c.id === emphasizedId}
                     ref={(el) => { endDotRefs.current[idx] = el; }} />
                 </g>
-              ))}
+              )).reverse()}
             </g>
             {hoverPct != null && hoverIdx != null && (
               <>
@@ -730,7 +737,7 @@ export const InteractiveChart = memo(function InteractiveChart({
                       ref={(el) => { hoverDotRefs.current[idx] = el; }}
                       x={`${hoverPct}%`} y={`${100 * y / viewHeight}%`} />
                   );
-                })}
+                }).reverse()}
               </>
             )}
           </g>

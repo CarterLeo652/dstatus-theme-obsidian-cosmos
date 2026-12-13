@@ -453,7 +453,16 @@ export function ServiceStatusPage({ serviceKey, query }: ServiceStatusPageProps)
               key={svc.key}
               className="aura-svc-card"
             >
-              <a className="aura-page-head-row aura-svc-link" href={ds.router.href("service-status", { key: svc.key })} aria-label={svc.name}>
+              <a
+                className="aura-page-head-row aura-svc-link"
+                href={ds.router.href("service-status", { key: svc.key })}
+                aria-label={svc.name}
+                onClick={(event) => {
+                  if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  void ds.router.navigate(ds.router.href("service-status", { key: svc.key }));
+                }}
+              >
                 <div>
                   <div
                     style={{

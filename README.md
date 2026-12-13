@@ -1,82 +1,159 @@
-# ![深空星海 · Obsidian Cosmos](docs/readme/cover.webp)
+<p align="center">
+  <img src="docs/readme/cover.webp" alt="深空星海 · Obsidian Cosmos" width="100%">
+</p>
+
+<h1 align="center">🌌 Obsidian Cosmos · 深空星海</h1>
 
 <p align="center">
-  <strong>DStatus 的黑金服务器监控主题</strong><br>
-  在星图上找到服务器，看看哪条线路开始变慢、一次服务中断持续了多久。
+  <strong>为 DStatus 打造的黑金深空天文台风服务器监控主题</strong><br>
+  在三维星图上俯瞰全球节点，实时追踪集群算力、三网波动与服务可用性 ✨
 </p>
 
 <p align="center">
-  <a href="https://mjj.co.fo/"><img src="docs/readme/demo.svg" width="90" alt="在线演示"></a>
-  <a href="#安装主题"><img src="docs/readme/install.svg" width="90" alt="安装主题"></a>
-  <a href="#手机预览"><img src="docs/readme/mobile.svg" width="90" alt="手机预览"></a>
+  <a href="https://github.com/CarterLeo652/dstatus-theme-obsidian-aura/releases"><img src="https://img.shields.io/badge/Version-v1.0.19-f0b35a?style=flat-square&logo=github&logoColor=0a0a0b" alt="Version"></a>
+  <img src="https://img.shields.io/badge/DStatus-%E2%89%A5%202.26.10-1a1a1d?style=flat-square&labelColor=0a0a0b&color=7ec9a9" alt="DStatus >= 2.26.10">
+  <img src="https://img.shields.io/badge/Stack-React%2019%20%C2%B7%20TypeScript%20%C2%B7%20WebGL-1a1a1d?style=flat-square&labelColor=0a0a0b&color=7daef2" alt="Tech Stack">
+  <a href="https://mjj.co.fo/"><img src="https://img.shields.io/badge/Live%20Demo-mjj.co.fo-f0b35a?style=flat-square" alt="Live Demo"></a>
 </p>
 
-## 全球节点星图
-
-拖动三维地球，点选地区标记，首页就会筛出当地的服务器。再点一次即可回到全网。想找出最忙的机器，可以切换到列表，按 CPU 负载或内存占用排序。
-
-[![桌面首页，右侧是金色节点地球，下方是实时资源指标和服务器卡片](docs/screenshots/home.webp)](docs/screenshots/home.webp)
-
-## 三网延迟对照
-
-点进一台服务器，打开「三网及目标延迟」。默认选中「全部目标」，图上最多叠加六条线路。选两个目标，对照它们的延迟尖峰。切到「丢包」，就能核对同一时段有没有掉包。
-
-[![节点详情中的双线路对照，两条不同颜色的曲线共用一条时间轴](docs/screenshots/node-latency.webp)](docs/screenshots/node-latency.webp)
-
-## 网络质量与服务状态
-
-<details>
-<summary><strong>网络质量</strong>　按运营商追踪线路波动</summary>
-
-勾选两到六台节点，横向比较不同机房的表现。想知道一条线路是不是只在晚上变慢，可以打开「晚高峰」，专看北京时间 20:00–24:00 的数据。
-
-[![网络质量页，按运营商排列的探测点与展开的节点曲线](docs/screenshots/network-quality.webp)](docs/screenshots/network-quality.webp)
-
-</details>
-
-<details>
-<summary><strong>服务状态</strong>　沿时间轴回看一次中断</summary>
-
-点进单项服务，查看可用率、响应耗时和最近的故障记录。
-
-[![服务状态详情，上方是可用性时间轴，下方是响应耗时曲线](docs/screenshots/service-status.webp)](docs/screenshots/service-status.webp)
-
-</details>
-
-## 手机预览
-
-左图是首页的节点总览，右图是单台服务器的资源曲线。点图可以查看原尺寸。
-
 <p align="center">
-  <a href="docs/screenshots/mobile-home.webp"><img src="docs/screenshots/mobile-home.webp" width="39%" alt="手机首页，显示全球星图、节点数和集群用量"></a>
+  <a href="https://mjj.co.fo/"><img src="docs/readme/demo.svg" width="94" alt="在线演示"></a>
   &nbsp;
-  <a href="docs/screenshots/mobile-node.webp"><img src="docs/screenshots/mobile-node.webp" width="39%" alt="手机节点详情，显示 CPU、内存和网络历史曲线"></a>
+  <a href="#-安装主题"><img src="docs/readme/install.svg" width="94" alt="安装主题"></a>
+  &nbsp;
+  <a href="#-移动端适配"><img src="docs/readme/mobile.svg" width="94" alt="手机预览"></a>
 </p>
 
-## 安装主题
+---
 
-适用于带主题 SDK 的 **DStatus 2.26.10 及以上版本**。如果手头已有主题 ZIP，可以直接从第 2 步开始。
+## ✨ 视觉与交互亮点
 
-1. 准备主题 ZIP。在仓库根目录执行以下命令，安装包会生成在 `out/obsidian-aura-<版本号>.zip`。
+| 维度 | 核心体验 |
+| :--- | :--- |
+| 🌌 **WebGL 3D 深空星网** | 原生 WebGL 渲染数万颗星尘、三维星云纤维与随机流星，自适应 60fps / 30fps 帧率并响应鼠标微视差 |
+| 🪐 **交互式 3D 星图地球** | 预编译全球轮廓与大圆飞线光轨，支持拖拽旋转、悬停定位与一键按地区筛选节点 |
+| 🎞️ **全链路流畅动效** | GPU 加速 `SmoothBar` 流体进度条、FLIP 卡片重排、滑块过渡与图表曲线平滑插值变形 |
+| 📡 **综合 / 三网双形态卡脚** | 首页卡片锁定 `40px` 等高切换：综合模式展示全宽 `24h 趋势` 光学曲线，三网模式展示 `3px × 24` 段三网状态光带 |
+| 📈 **高精度示波器曲线** | 黑曜石隔离圈精准光点、触摸拖拽与方向键无障碍读数、最多 6 条探测线路同轴对比 |
+| 🛡️ **完整适配站长配置** | 遵循 DStatus 主题 SDK 规范，兼容导航、节点页签、首页字段开关、服务状态独立单页与各类异常状态 |
+
+---
+
+## 🪐 首页总览与星图指挥台
+
+顶部集成在线节点计数、集群健康关注弹窗、可拖拽 **3D 星图地球** 与实时总吞吐量示波器波形；下方每张服务器卡片内置 CPU / 内存 / 磁盘流体遥测条、周期流量进度条，以及三列顶底齐平的 **综合延迟 · 丢包 · 全宽 `24h 趋势`** 光学微波形。
+
+[![首页总览：三维星图地球、集群吞吐量波形与服务器卡片](docs/screenshots/home.webp)](docs/screenshots/home.webp)
+
+### 📡 一键切换「综合 / 三网」光带模式
+
+点击工具栏的 **「综合 / 三网」** 切换按钮，配置了国内三网探测的节点会自动展开 **电信 · 联通 · 移动** 三通道读数与 `3px × 24` 段光学健康状态带，未配置三网的海外节点则优雅回退至综合曲线，高度严格锁定零跳动。
+
+[![首页卡片三网模式：电信/联通/移动 24 小时光学状态带](docs/screenshots/home-isp.webp)](docs/screenshots/home-isp.webp)
+
+---
+
+## 📊 节点详情与多线路对照
+
+### ⚡ 实时硬件遥测与资源曲线
+
+展示节点硬件配置、实时网速、TCP/UDP 连接数、磁盘 I/O、多核 CPU 矩阵、流量账本柱状图、IP 情报风控与流媒体 / AI 解锁检测；带宽与 CPU / 内存 / SWAP 历史曲线支持 `10分` 至 `60天` 无刷新平滑过渡。
+
+[![节点详情页：系统信息与实时带宽/资源历史曲线](docs/screenshots/node-detail.webp)](docs/screenshots/node-detail.webp)
+
+### 🎯 三网及多目标延迟 / 丢包对比
+
+在 **「三网及目标延迟」** 面板中，默认叠绘全部目标曲线；点击任意探测目标 Chip 即可加入多线路对比（最多同时选择 **6 条**），并支持在 **延迟** 与 **丢包** 视图间丝滑切换，直观锁定丢包尖峰。
+
+[![节点详情三网及目标延迟对比：多线路同轴悬停读数](docs/screenshots/node-latency.webp)](docs/screenshots/node-latency.webp)
+
+---
+
+## 🌐 网络质量矩阵 & 🩺 服务状态
+
+<details open>
+<summary><strong>🌐 网络质量延迟矩阵</strong> — 24 段全网走势、运营商展开与晚高峰视角</summary>
+<br>
+
+- 顶部呈现全网 24 段健康走势条，支持鼠标悬停、触摸滑动与键盘方向键逐段查看基线与异常统计。
+- 支持 **按运营商合并** / **按全部探测点展开**，点击任意节点行即可展开该节点的多线路历史曲线。
+- 支持开启 **🌙 晚高峰**（北京时间 20:00–24:00）与勾选 **2~6 台节点** 进行共同线路横向对比。
+
+[![网络质量延迟矩阵与展开的多线路历史曲线](docs/screenshots/network-quality.webp)](docs/screenshots/network-quality.webp)
+
+</details>
+
+<details open>
+<summary><strong>🩺 服务状态监控</strong> — 可用率时间轴、响应耗时与故障回溯</summary>
+<br>
+
+- 总览页展示公开服务的 90 天可用率健康条与当前故障横幅；点击卡片进入详情页可切换 `24h / 7d / 90d` 查看响应延迟曲线与近期故障事件记录。
+- 完整支持站长配置的 **独立单页模式（`standalone`）**，自动隐藏主站导航与登录入口。
+
+[![服务状态详情页：可用性时间轴与响应延迟曲线](docs/screenshots/service-status.webp)](docs/screenshots/service-status.webp)
+
+</details>
+
+---
+
+## 📱 移动端适配
+
+针对小屏与触屏设备专项调优：禁用移动端冗余位移动效与 Safari 闪回，所有图表与健康条均支持手指滑动查数。点击图片可查看原尺寸。
+
+<p align="center">
+  <a href="docs/screenshots/mobile-home.webp"><img src="docs/screenshots/mobile-home.webp" width="38%" alt="移动端首页：星图地球与节点总览"></a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="docs/screenshots/mobile-node.webp"><img src="docs/screenshots/mobile-node.webp" width="38%" alt="移动端节点详情：实时带宽与资源曲线"></a>
+</p>
+
+---
+
+## 🚀 安装主题
+
+> 适用环境：带有主题 SDK 的 **DStatus `>= 2.26.10`**。  
+> 如果已从 [GitHub Releases](https://github.com/CarterLeo652/dstatus-theme-obsidian-aura/releases) 下载好 ZIP 安装包，可直接跳到第 2 步。
+
+1. **构建主题 ZIP 包**（在仓库根目录执行，产物生成于 `out/obsidian-aura-<版本号>.zip`）：
 
    ```bash
    npm ci
    npm run pack
    ```
 
-2. 打开 DStatus 后台的 **插件 → 上传自制主题**，选择生成的 ZIP。
-3. 点 **预览**，用自己站点的数据看一遍。确认后点 **启用**，访客就能看到新主题。
+2. **上传并预览**：登录 DStatus 后台 → **插件** → **上传自制主题**，选择生成的 ZIP 文件。
+3. **确认启用**：先点击 **预览** 使用站点真实数据核对效果，确认无误后点击 **启用** 即可面向访客生效。
 
-访问 `/?ds_theme=off` 可以对照官方前端。主题发布记录可在 [GitHub Releases](https://github.com/CarterLeo652/dstatus-theme-obsidian-aura/releases) 查看。
+💡 *提示：随时可在站点地址后追加 `/?ds_theme=off` 临时切换回官方前端做对照。*
 
-## 本地开发
+---
 
-安装依赖后，指定 DStatus 主控地址并启动预览。
+## 🛠️ 本地开发与调试
 
 ```bash
-DSTATUS_TARGET=http://localhost:5555 npm run dev
+# 安装依赖
+npm install
+
+# 连接你的 DStatus 主控地址并启动热更新开发服务器
+DSTATUS_TARGET=https://你的主控地址 npm run dev
+
+# 如主控升级了主题 SDK，可同步拉取最新类型定义
+DSTATUS_TARGET=https://你的主控地址 npm run types
 ```
 
-打开 `http://localhost:5173`。在开发地址后加 `?ds_mock=offline` 可以看全部离线的首页，`?ds_mock=empty` 可以看没有节点时的样子。
+启动后访问 `http://localhost:5173`。可在 URL 后追加 `?ds_mock=<场景>` 快速预览各类边缘状态：
 
-[主题 SDK](docs/SDK.md) · [开发配方](docs/配方.md) · [站长配置与访客功能](docs/官方功能清单.md)
+| 参数 | 预览场景 |
+| :--- | :--- |
+| `?ds_mock=warning` | 高占用告警与首页健康详情弹窗 |
+| `?ds_mock=offline` | 节点全部离线状态 |
+| `?ds_mock=empty` | 空站点（无节点）占位状态 |
+| `?ds_mock=disconnect` | 实时连接断开 / 重连横幅 |
+| `?ds_mock=error` / `?ds_mock=denied` | 读取失败重试与访客无权提示 |
+
+---
+
+## 📚 相关文档
+
+- 📖 [主题 SDK 说明](docs/SDK.md)
+- 🧪 [常见开发配方](docs/配方.md)
+- ⚙️ [站长配置与访客功能清单](docs/官方功能清单.md)

@@ -18,10 +18,10 @@ type LossTone = "zero" | "mild" | "warn" | "bad" | "muted";
 type RibbonGrade = "missing" | "good" | "mild" | "warn" | "bad";
 
 const EMPTY_HISTORY: NetworkBucket[] = [];
-const WAVE_W = 128;
-const WAVE_H = 30;
-const WAVE_PAD_TOP = 5;
-const WAVE_PAD_BOTTOM = 4;
+const WAVE_W = 160;
+const WAVE_H = 22;
+const WAVE_PAD_TOP = 3.5;
+const WAVE_PAD_BOTTOM = 3.5;
 
 const THRESHOLDS = {
   latencyMs: { warning: 200, critical: 400 },
@@ -136,17 +136,16 @@ function AggregateWaveform({
   if (validCount === 0) {
     return (
       <svg
-        viewBox={`0 0 ${WAVE_W} ${WAVE_H}`}
         className="cw-cn-wave"
         data-tone="muted"
         role="img"
         aria-label="近 24 小时暂无探测趋势"
       >
         <line
-          x1="2"
-          y1={WAVE_H * 0.56}
-          x2={WAVE_W - 2}
-          y2={WAVE_H * 0.56}
+          x1="0"
+          y1="56%"
+          x2="100%"
+          y2="56%"
           stroke="rgba(238, 233, 223, 0.14)"
           strokeWidth="1"
           strokeDasharray="2 3"
@@ -168,7 +167,7 @@ function AggregateWaveform({
   }
 
   const spline = buildSmoothSeries(rawValues, {
-    width: WAVE_W - 4,
+    width: WAVE_W,
     height: WAVE_H,
     padTop: WAVE_PAD_TOP,
     padBottom: WAVE_PAD_BOTTOM,
@@ -177,10 +176,10 @@ function AggregateWaveform({
   });
 
   // Collect packet-loss overlay dots when plotting latency
-  const lossDots: { key: number; x: number; y: number; severity: "mild" | "warn" | "bad" }[] = [];
+  const lossDots: { key: number; xPct: number; y: number; severity: "mild" | "warn" | "bad" }[] = [];
   if (showLatency && showLoss && trend.length > 0) {
     const usableH = Math.max(4, WAVE_H - WAVE_PAD_TOP - WAVE_PAD_BOTTOM);
-    const stepX = trend.length > 1 ? (WAVE_W - 4) / (trend.length - 1) : 0;
+    const denom = Math.max(1, trend.length - 1);
     for (let i = 0; i < trend.length; i++) {
       const b = trend[i];
       if (b.state === "no-data") continue;
@@ -190,15 +189,15 @@ function AggregateWaveform({
       const isMild = !isBad && !isWarn && loss !== null && loss >= 0.5;
       if (!isBad && !isWarn && !isMild) continue;
 
-      const x = 2 + i * stepX;
+      const xPct = trend.length > 1 ? (i / denom) * 100 : 50;
       const v = rawValues[i];
       const y =
         v !== null
           ? WAVE_H - WAVE_PAD_BOTTOM - normalizeY(v, scaleMin, scaleMax) * usableH
-          : WAVE_H - WAVE_PAD_BOTTOM - 2;
+          : WAVE_H - WAVE_PAD_BOTTOM - 1.5;
       lossDots.push({
         key: b.startAt,
-        x,
+        xPct,
         y,
         severity: isBad ? "bad" : isWarn ? "warn" : "mild",
       });
@@ -207,29 +206,35 @@ function AggregateWaveform({
 
   return (
     <svg
-      viewBox={`0 0 ${WAVE_W} ${WAVE_H}`}
       className="cw-cn-wave"
       data-tone={tone}
       role="img"
       aria-label={showLatency ? "最近 24 小时综合延迟走势" : "最近 24 小时综合丢包走势"}
     >
-      <defs>
-        <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1="0" y1="3" x2="0" y2={WAVE_H}>
-          <stop offset="0%" stopColor="currentColor" stopOpacity="0.24" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-        </linearGradient>
-      </defs>
+      <svg
+        viewBox={`0 0 ${WAVE_W} ${WAVE_H}`}
+        width="100%"
+        height="100%"
+        preserveAspectRatio="none"
+        overflow="visible"
+      >
+        <defs>
+          <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2={WAVE_H}>
+            <stop offset="0%" stopColor="currentColor" stopOpacity="0.24" />
+            <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+          </linearGradient>
+        </defs>
 
-      <line
-        x1="2"
-        y1={WAVE_H - 1.5}
-        x2={WAVE_W - 2}
-        y2={WAVE_H - 1.5}
-        stroke="rgba(238, 233, 223, 0.08)"
-        strokeWidth="0.75"
-      />
+        <line
+          x1="0"
+          y1={WAVE_H - 0.75}
+          x2={WAVE_W}
+          y2={WAVE_H - 0.75}
+          stroke="rgba(238, 233, 223, 0.08)"
+          strokeWidth="0.75"
+          vectorEffect="non-scaling-stroke"
+        />
 
-      <g transform="translate(2, 0)">
         {spline.area && <path d={spline.area} fill={`url(#${gradId})`} />}
         {spline.line && (
           <path
@@ -242,34 +247,40 @@ function AggregateWaveform({
             vectorEffect="non-scaling-stroke"
           />
         )}
-        {spline.endPt && (
-          <>
-            <circle
-              cx={spline.endPt.x}
-              cy={spline.endPt.y}
-              r="3.4"
-              fill="currentColor"
-              fillOpacity="0.24"
-            />
-            <circle
-              cx={spline.endPt.x}
-              cy={spline.endPt.y}
-              r="1.75"
-              fill="currentColor"
-            />
-          </>
-        )}
-      </g>
+      </svg>
 
       {lossDots.map((dot) => (
-        <circle
+        <svg
           key={dot.key}
-          cx={dot.x}
-          cy={dot.y}
-          r={dot.severity === "bad" ? 2.1 : 1.65}
-          className={`cw-cn-loss-dot is-${dot.severity}`}
-        />
+          x={`${dot.xPct}%`}
+          y={dot.y}
+          width="1"
+          height="1"
+          overflow="visible"
+          aria-hidden="true"
+        >
+          <circle r={dot.severity === "bad" ? 2.7 : 2.3} fill="var(--chart-dot-stroke, #0a0a0b)" />
+          <circle
+            r={dot.severity === "bad" ? 1.9 : 1.5}
+            className={`cw-cn-loss-dot is-${dot.severity}`}
+          />
+        </svg>
       ))}
+
+      {spline.endPt && (
+        <svg
+          x={`${(spline.endPt.x / WAVE_W) * 100}%`}
+          y={spline.endPt.y}
+          width="1"
+          height="1"
+          overflow="visible"
+          aria-hidden="true"
+        >
+          <circle r="4.2" fill="currentColor" fillOpacity="0.22" />
+          <circle r="2.65" fill="var(--chart-dot-stroke, #0a0a0b)" />
+          <circle r="1.7" fill="currentColor" />
+        </svg>
+      )}
     </svg>
   );
 }
@@ -439,12 +450,15 @@ export const CardNetwork = memo(function CardNetwork({
           )}
 
           <div className="cw-cn-agg-wave">
-            <AggregateWaveform
-              trend={combined}
-              tone={waveTone}
-              showLatency={fields.latency}
-              showLoss={fields.packetLoss}
-            />
+            <span className="cw-cn-label cw-cn-wave-lbl">24h 趋势</span>
+            <div className="cw-cn-wave-slot">
+              <AggregateWaveform
+                trend={combined}
+                tone={waveTone}
+                showLatency={fields.latency}
+                showLoss={fields.packetLoss}
+              />
+            </div>
           </div>
         </div>
       )}

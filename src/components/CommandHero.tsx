@@ -5,7 +5,7 @@ import { getDs, useResource, useStore } from "../sdk";
 import { getNodeRegion } from "../utils/metrics";
 import { buildScrollingSpline } from "../utils/spline";
 import { ChartPoint } from "./ChartPoint";
-import { HomeHealth, useHomeHealth } from "./HomeHealth";
+import { getOverviewHealth, HomeHealth } from "./HomeHealth";
 import { ResourceNotice } from "./ResourceNotice";
 import { RegionFlag } from "./RegionFlag";
 import { MetricValue, SmoothValue } from "./SmoothTelemetry";
@@ -97,7 +97,7 @@ export const CommandHero = memo(function CommandHero({
   const regionMap = config.home.regionMap;
   const overviewRes = useResource(ds.overview);
   const overview = overviewRes.data;
-  const homeHealth = useHomeHealth(overview);
+  const homeHealth = getOverviewHealth(overview);
   const connection = useStore(ds.connection);
   const wave = useMemo(() => getWaveSession(ds.overview), [ds.overview]);
   const live = (connection.state === "live" || connection.state === "fallback-http")
@@ -454,7 +454,7 @@ export const CommandHero = memo(function CommandHero({
                   </>
                 )}
               </p>
-              <HomeHealth model={homeHealth} config={config} networkMap={networkMap} showNetwork={showNetwork} returnFocusId={healthLabelId} />
+              <HomeHealth overview={overview} config={config} networkMap={networkMap} showNetwork={showNetwork} returnFocusId={healthLabelId} />
             </div>
 
             {/* Minimalist Hairline Region Filter Row */}

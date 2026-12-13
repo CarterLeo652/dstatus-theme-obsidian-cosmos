@@ -20,28 +20,26 @@ export function TargetChipReadout({ metric, latency, loss, latencyTone, lossTone
 
   return (
     <span className="aura-nq-target-readings">
-      <span
-        className={`aura-nq-target-reading ${latencyFirst ? latencyTone : "tone-muted"}`}
-        data-placeholder={latencyText.placeholder.text}
-        data-unshown={!showLatency || undefined}
-        aria-hidden={!showLatency || undefined}
-        style={{ order: latencyFirst ? 0 : 1 }}
-      >
-        <span className={latencyFirst ? "aura-nq-target-ms" : undefined}>
-          {hasLatency ? latencyText.text : "—"}
+      {showLatency && (
+        <span
+          className={`aura-nq-target-reading ${latencyFirst ? latencyTone : "tone-muted"}`}
+          style={{ order: latencyFirst ? 0 : 1 }}
+        >
+          <span className={latencyFirst ? "aura-nq-target-ms" : undefined}>
+            {hasLatency ? latencyText.text : "—"}
+          </span>
         </span>
-      </span>
-      <span
-        className={`aura-nq-target-reading ${lossTone}`}
-        data-placeholder={lossText.placeholder.text}
-        data-unshown={!showLoss || undefined}
-        aria-hidden={!showLoss || undefined}
-        style={{ order: latencyFirst ? 1 : 0 }}
-      >
-        <span className={latencyFirst ? undefined : "aura-nq-target-ms"}>
-          {hasLoss ? lossText.text : "—"}
+      )}
+      {showLoss && (
+        <span
+          className={`aura-nq-target-reading ${lossTone}`}
+          style={{ order: latencyFirst ? 1 : 0 }}
+        >
+          <span className={latencyFirst ? undefined : "aura-nq-target-ms"}>
+            {hasLoss ? lossText.text : "—"}
+          </span>
         </span>
-      </span>
+      )}
     </span>
   );
 }

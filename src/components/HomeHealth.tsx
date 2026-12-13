@@ -1,5 +1,5 @@
 import { Activity, ChevronDown, ChevronRight } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { NetworkView, NodeView, OverviewValue, ThemeConfig } from "../dstatus-theme";
 import { getDs, useResource } from "../sdk";
 import { computeClusterHealth } from "../utils/metrics";
@@ -10,26 +10,33 @@ import { ResourceNotice } from "./ResourceNotice";
 
 const HEALTH_ORDER = { offline: 0, critical: 1, warn: 2, ok: 3 };
 
-export function useHomeHealth(overview: OverviewValue | null) {
-  const nodesRes = useResource(getDs().nodes);
-  const nodes = nodesRes.availability === "ok" ? nodesRes.data?.list : undefined;
-  const issueNodes = useMemo(() => (nodes ?? [])
-    .filter((node) => node.health.level !== "ok")
-    .sort((a, b) => HEALTH_ORDER[a.health.level] - HEALTH_ORDER[b.health.level]), [nodes]);
+export function getOverviewHealth(overview: OverviewValue | null) {
   const health = computeClusterHealth(overview);
-  return { nodesRes, issueNodes, health, allClear: issueNodes.length === 0 && health.tone === "good" };
+  const issueCount =
+    (overview?.offline ?? 0) +
+    (overview?.healthCounts?.critical ?? 0) +
+    (overview?.healthCounts?.warn ?? 0);
+  const allClear = health.tone === "good" && issueCount === 0;
+  return { health, allClear };
 }
 
-export function HomeHealth({ model, config, networkMap, showNetwork, returnFocusId }: {
-  model: ReturnType<typeof useHomeHealth>;
+export const HomeHealth = memo(function HomeHealth({ overview, config, networkMap, showNetwork, returnFocusId }: {
+  overview: OverviewValue | null;
   config: ThemeConfig;
   networkMap: Record<string, NetworkView>;
   showNetwork: boolean;
   returnFocusId: string;
 }) {
   const ds = getDs();
-  const { nodesRes, issueNodes, health, allClear } = model;
   const [open, setOpen] = useState(false);
+  const { health, allClear: overviewAllClear } = getOverviewHealth(overview);
+  // Subscribe to ds.nodes only when there are active alerts or the details popover is open.
+  const nodesRes = useResource(!overviewAllClear || open ? ds.nodes : null);
+  const nodes = nodesRes.availability === "ok" ? nodesRes.data?.list : undefined;
+  const issueNodes = useMemo(() => (nodes ?? [])
+    .filter((node) => node.health.level !== "ok")
+    .sort((a, b) => HEALTH_ORDER[a.health.level] - HEALTH_ORDER[b.health.level]), [nodes]);
+  const allClear = overviewAllClear && issueNodes.length === 0;
   const wrap = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = usePopupPosition(open, 8, "auto", "start");
@@ -138,4 +145,4 @@ export function HomeHealth({ model, config, networkMap, showNetwork, returnFocus
       )}
     </div>
   );
-}
+});

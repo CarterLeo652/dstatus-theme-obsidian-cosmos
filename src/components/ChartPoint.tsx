@@ -17,16 +17,15 @@ export function ChartPoint({ ref, color, className = "", x, y, pulse }: ChartPoi
       overflow="visible" color={color} pointerEvents="none" aria-hidden="true">
       <defs>
         <radialGradient id={glowId}>
-          <stop offset="0%" stopColor="currentColor" stopOpacity=".95" />
-          <stop offset="27%" stopColor="currentColor" stopOpacity=".72" />
-          <stop offset="53%" stopColor="currentColor" stopOpacity=".32" />
-          <stop offset="78%" stopColor="currentColor" stopOpacity=".09" />
+          <stop offset="0%" stopColor="currentColor" stopOpacity={pulse ? ".42" : ".28"} />
+          <stop offset="48%" stopColor="currentColor" stopOpacity={pulse ? ".16" : ".09"} />
           <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
         </radialGradient>
       </defs>
-      <circle r="9" fill={`url(#${glowId})`} className={pulse ? "chart-point-glow is-live" : "chart-point-glow"} />
-      <circle r="2.4" fill="currentColor" />
-      <circle r="1.25" fill="white" fillOpacity=".82" />
+      <circle r={pulse ? "7" : "5.2"} fill={`url(#${glowId})`} className={pulse ? "chart-point-glow is-live" : "chart-point-glow"} />
+      <circle r="3.35" fill="var(--chart-dot-stroke, #0a0a0b)" />
+      <circle r="2.15" fill="currentColor" />
+      {pulse && <circle r="0.75" fill="#fff2d6" fillOpacity=".45" />}
     </svg>
   );
 }

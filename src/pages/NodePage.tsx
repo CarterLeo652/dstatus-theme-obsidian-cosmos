@@ -1274,7 +1274,14 @@ export function NodePage({ sid, requestedTab, query }: NodePageProps) {
                 const summary = archivedReadings.get(t.id)?.summary;
                 const loss = t.live ? t.live.lossPct : summary?.lossPct;
                 const latency = t.live ? t.live.latencyMs : summary?.latencyMs;
-                const lossTone = `tone-${loss == null ? "muted" : severityToTone(t.live?.severity)}`;
+                const lossTone =
+                  loss == null
+                    ? "tone-muted"
+                    : loss >= 5
+                      ? "tone-bad"
+                      : loss >= 0.5
+                        ? "tone-warn"
+                        : "tone-good";
                 const atLimit = !active && selectedTargetIds.length >= 6;
                 return (
                   <button
@@ -1296,8 +1303,8 @@ export function NodePage({ sid, requestedTab, query }: NodePageProps) {
                     }
                   >
                     <span
-                      className="aura-nq-target-dot"
-                      style={{ color: dotColor, background: "currentColor", visibility: active ? "visible" : "hidden" }}
+                      className={`aura-nq-target-dot ${active ? "is-active" : ""}`}
+                      style={dotColor ? { color: dotColor, background: "currentColor" } : undefined}
                       aria-hidden="true"
                     />
                     <span className="aura-nq-target-name">{t.name}</span>
