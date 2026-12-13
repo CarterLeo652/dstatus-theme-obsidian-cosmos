@@ -3437,11 +3437,14 @@ html[data-ds-nav] .cw-page-stage {
 }
 
 .chart-tooltip {
+  --chart-tip-offset: calc(var(--chart-point) + 10px);
   position: absolute;
   top: 6px;
-  left: var(--chart-point);
-  transform: translateX(10px);
-  max-width: min(38ch, calc(100% - var(--chart-point) - 10px));
+  left: 0;
+  width: max-content;
+  max-width: min(38ch, 100%);
+  /* The anchor uses plot width, while transform percentages use tooltip width. */
+  transform: translateX(clamp(0px, var(--chart-tip-offset), calc(100cqi - 100%)));
   padding: 7px 10px;
   border-radius: 6px;
   border: 1px solid var(--hair-2);
@@ -3450,28 +3453,24 @@ html[data-ds-nav] .cw-page-stage {
   -webkit-backdrop-filter: blur(10px);
   font-family: var(--font-mono);
   font-size: 11px;
+  line-height: 1.4;
   pointer-events: none;
-  overflow-wrap: anywhere;
   z-index: 10;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
   animation: cw-tip-fade 0.14s ease both;
-  transition: left 0.08s ease-out, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .chart-tooltip.is-left {
-  transform: translateX(calc(-100% - 10px));
-  max-width: min(38ch, calc(var(--chart-point) - 10px));
+  --chart-tip-offset: calc(var(--chart-point) - 100% - 10px);
 }
 
 @container chart-plot (max-width: 40rem) {
   .chart-tooltip,
   .chart-tooltip.is-left {
+    --chart-tip-offset: calc(var(--chart-point) - 50%);
     top: auto;
     bottom: 4px;
     width: min(100%, 36ch);
-    max-width: none;
-    left: clamp(0px, calc(var(--chart-point) - 18ch), max(0px, calc(100% - 36ch)));
-    transform: none;
   }
 }
 
@@ -3495,7 +3494,20 @@ html[data-ds-nav] .cw-page-stage {
 }
 
 .chart-tip-lbl {
+  min-width: 0;
   color: var(--text-secondary);
+}
+
+.chart-tip-time,
+.chart-tip-lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chart-tip-row strong {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* Multi-Core CPU Micro-Bar Matrix & Traffic History Bars */

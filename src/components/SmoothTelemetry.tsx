@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
+import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { createScalarTween, type ScalarTweenHandle } from "../utils/smoothMotion";
 
 export type FluidTone = "gold" | "ice" | "nebula" | "warn" | "bad";

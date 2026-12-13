@@ -1,95 +1,372 @@
-import { memo, type CSSProperties } from "react";
-import type { Formatted, HomeNetworkMode, NetworkBucket, NetworkView, ThemeConfig } from "../dstatus-theme";
+import { memo, useId, type CSSProperties } from "react";
+import type {
+  Formatted,
+  HomeNetworkMode,
+  NetworkBucket,
+  NetworkIspCurrent,
+  NetworkView,
+  Severity,
+  ThemeConfig,
+} from "../dstatus-theme";
 import { getDs } from "../sdk";
 import { severityToTone } from "../utils/metrics";
-import { FluidHeightBox } from "./FluidHeightBox";
+import { buildSmoothSeries, normalizeY } from "../utils/spline";
 import "./card-network.css";
 
-type Metric = "latencyMs" | "lossPct";
-type Tone = ReturnType<typeof severityToTone>;
+type Tone = "good" | "warn" | "bad" | "muted";
+type LossTone = "zero" | "mild" | "warn" | "bad" | "muted";
+type RibbonGrade = "missing" | "good" | "mild" | "warn" | "bad";
 
-const metricLabels: Record<Metric, string> = { latencyMs: "延迟", lossPct: "丢包率" };
-const emptyHistory: NetworkBucket[] = [];
+const EMPTY_HISTORY: NetworkBucket[] = [];
+const WAVE_W = 128;
+const WAVE_H = 30;
+const WAVE_PAD_TOP = 5;
+const WAVE_PAD_BOTTOM = 4;
 
-// SDK buckets expose combined severity. The official mini charts grade each metric separately.
-const historyThresholds = {
+const THRESHOLDS = {
   latencyMs: { warning: 200, critical: 400 },
-  lossPct: { warning: 3, critical: 10 },
-} satisfies Record<Metric, { warning: number; critical: number }>;
+  lossPct: { mild: 0.1, warning: 3, critical: 10 },
+} as const;
 
-function historyGrade(metric: Metric, value: number | null) {
-  if (value === null) return "missing";
-  const { warning, critical } = historyThresholds[metric];
-  if (value >= critical) return "bad";
-  return value >= warning ? "warn" : "good";
+function validNum(v: number | null | undefined): number | null {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
 }
 
-function bucketValue(bucket: NetworkBucket, metric: Metric) {
-  // A bucket without latency can still carry a loss sample.
-  const value = bucket[metric];
-  return value != null && Number.isFinite(value) && value >= 0 ? value : null;
+function resolveLatencyTone(ms: number | null | undefined, severity?: Severity | null): Tone {
+  if (severity && severity !== "unknown") return severityToTone(severity);
+  const v = validNum(ms);
+  if (v === null) return "muted";
+  if (v >= THRESHOLDS.latencyMs.critical) return "bad";
+  if (v >= THRESHOLDS.latencyMs.warning) return "warn";
+  return "good";
 }
 
-function historyCeiling(trends: readonly NetworkBucket[][], metric: Metric, floor: number) {
-  let ceiling = floor;
-  for (const trend of trends) {
-    for (const bucket of trend) ceiling = Math.max(ceiling, bucketValue(bucket, metric) ?? 0);
+function resolveLossTone(lossPct: number | null | undefined, severity?: Severity | null): LossTone {
+  const v = validNum(lossPct);
+  if (severity === "critical") return "bad";
+  if (severity === "warn") return "warn";
+  if (v === null) return "muted";
+  if (v >= THRESHOLDS.lossPct.critical) return "bad";
+  if (v >= THRESHOLDS.lossPct.warning) return "warn";
+  if (v >= THRESHOLDS.lossPct.mild) return "mild";
+  return "zero";
+}
+
+function resolveRibbonGrade(
+  bucket: NetworkBucket,
+  fields: ThemeConfig["home"]["fields"],
+): RibbonGrade {
+  if (bucket.state === "no-data") return "missing";
+  if (bucket.state === "unresponsive") return "bad";
+
+  const lat = fields.latency ? validNum(bucket.latencyMs) : null;
+  const loss = fields.packetLoss ? validNum(bucket.lossPct) : null;
+  if (lat === null && loss === null) return "missing";
+
+  if (
+    (loss !== null && loss >= THRESHOLDS.lossPct.critical) ||
+    (lat !== null && lat >= THRESHOLDS.latencyMs.critical)
+  ) {
+    return "bad";
   }
-  return ceiling;
+  if (
+    (loss !== null && loss >= THRESHOLDS.lossPct.warning) ||
+    (lat !== null && lat >= THRESHOLDS.latencyMs.warning)
+  ) {
+    return "warn";
+  }
+  if (loss !== null && loss >= THRESHOLDS.lossPct.mild) {
+    return "mild";
+  }
+  return "good";
 }
 
-function MetricHistory({ trend, metric, ceiling, solid = false }: {
-  trend: NetworkBucket[];
-  metric: Metric;
-  ceiling: number;
-  solid?: boolean;
-}) {
-  const latency = metric === "latencyMs";
-  return (
-    <div
-      className="cw-network-history"
-      data-history={latency ? "latency" : "loss"}
-      data-style={solid ? "solid" : "tracked"}
-      role="img"
-      aria-label={`最近 24 个完整小时的${metricLabels[metric]}`}
-      style={{ "--network-hours": trend.length || 24 } as CSSProperties}
-    >
-      {trend.map((bucket) => {
-        const value = bucketValue(bucket, metric);
-        const fill = value === null || value === 0 ? 0 : Math.max(16, 88 * value / ceiling);
-        const grade = historyGrade(metric, value);
-        const lossMark = !latency && !solid && value !== null
-          ? value < 0.1 ? "none" : grade === "good" ? "light" : "strong"
-          : undefined;
-        return (
-          <span
-            key={bucket.startAt}
-            className="cw-network-hour"
-            data-grade={grade}
-            data-loss-mark={lossMark}
-            style={{ "--network-fill": `${fill}%` } as CSSProperties}
-            aria-hidden="true"
-          />
-        );
-      })}
-    </div>
-  );
-}
-
-function NetworkReading({ value, tone, metric }: {
+function PrimaryReading({
+  value,
+  tone,
+  title,
+}: {
   value: Formatted;
-  tone: Tone;
-  metric: Metric;
+  tone: Tone | LossTone;
+  title: string;
 }) {
+  const showUnit = Boolean(value.unit && value.text !== value.num);
   return (
-    <span className="cw-card-network-reading" data-tone={tone} title={`${metricLabels[metric]} ${value.fullText}`}>
-      <span className="cw-card-network-number">{value.num}</span>
-      {value.unit && value.text !== value.num && <>{" "}<span className="cw-card-network-unit">{value.unit}</span></>}
+    <span className="cw-cn-val" data-tone={tone} title={title}>
+      <span className="cw-cn-num">{value.num}</span>
+      {showUnit && <span className="cw-cn-unit">{value.unit}</span>}
     </span>
   );
 }
 
-export const CardNetwork = memo(function CardNetwork({ net, mode, fields }: {
+/**
+ * 24-hour monotone cubic micro-waveform for aggregate card footer.
+ * Echoes CommandHero's optical spline language with glowing live beacon & packet-loss overlay dots.
+ */
+function AggregateWaveform({
+  trend,
+  tone,
+  showLatency,
+  showLoss,
+}: {
+  trend: NetworkBucket[];
+  tone: Tone;
+  showLatency: boolean;
+  showLoss: boolean;
+}) {
+  const uid = useId().replace(/:/g, "");
+  const gradId = `cwCnArea-${uid}`;
+
+  const rawValues: (number | null)[] = trend.map((b) => {
+    if (b.state === "no-data" || b.state === "unresponsive") return null;
+    return showLatency ? validNum(b.latencyMs) : validNum(b.lossPct);
+  });
+
+  let minV = Infinity;
+  let maxV = -Infinity;
+  let validCount = 0;
+  for (const v of rawValues) {
+    if (v !== null) {
+      validCount++;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+  }
+
+  if (validCount === 0) {
+    return (
+      <svg
+        viewBox={`0 0 ${WAVE_W} ${WAVE_H}`}
+        className="cw-cn-wave"
+        data-tone="muted"
+        role="img"
+        aria-label="近 24 小时暂无探测趋势"
+      >
+        <line
+          x1="2"
+          y1={WAVE_H * 0.56}
+          x2={WAVE_W - 2}
+          y2={WAVE_H * 0.56}
+          stroke="rgba(238, 233, 223, 0.14)"
+          strokeWidth="1"
+          strokeDasharray="2 3"
+        />
+      </svg>
+    );
+  }
+
+  let scaleMin: number;
+  let scaleMax: number;
+  if (showLatency) {
+    const spread = maxV - minV;
+    const pad = Math.max(spread * 0.42, Math.max(1.8, maxV * 0.34));
+    scaleMin = Math.max(0, minV - pad);
+    scaleMax = Math.max(scaleMin + 2.5, maxV + pad);
+  } else {
+    scaleMin = 0;
+    scaleMax = Math.max(5, maxV * 1.25);
+  }
+
+  const spline = buildSmoothSeries(rawValues, {
+    width: WAVE_W - 4,
+    height: WAVE_H,
+    padTop: WAVE_PAD_TOP,
+    padBottom: WAVE_PAD_BOTTOM,
+    min: scaleMin,
+    max: scaleMax,
+  });
+
+  // Collect packet-loss overlay dots when plotting latency
+  const lossDots: { key: number; x: number; y: number; severity: "mild" | "warn" | "bad" }[] = [];
+  if (showLatency && showLoss && trend.length > 0) {
+    const usableH = Math.max(4, WAVE_H - WAVE_PAD_TOP - WAVE_PAD_BOTTOM);
+    const stepX = trend.length > 1 ? (WAVE_W - 4) / (trend.length - 1) : 0;
+    for (let i = 0; i < trend.length; i++) {
+      const b = trend[i];
+      if (b.state === "no-data") continue;
+      const loss = validNum(b.lossPct);
+      const isBad = b.state === "unresponsive" || (loss !== null && loss >= THRESHOLDS.lossPct.critical);
+      const isWarn = !isBad && loss !== null && loss >= THRESHOLDS.lossPct.warning;
+      const isMild = !isBad && !isWarn && loss !== null && loss >= 0.5;
+      if (!isBad && !isWarn && !isMild) continue;
+
+      const x = 2 + i * stepX;
+      const v = rawValues[i];
+      const y =
+        v !== null
+          ? WAVE_H - WAVE_PAD_BOTTOM - normalizeY(v, scaleMin, scaleMax) * usableH
+          : WAVE_H - WAVE_PAD_BOTTOM - 2;
+      lossDots.push({
+        key: b.startAt,
+        x,
+        y,
+        severity: isBad ? "bad" : isWarn ? "warn" : "mild",
+      });
+    }
+  }
+
+  return (
+    <svg
+      viewBox={`0 0 ${WAVE_W} ${WAVE_H}`}
+      className="cw-cn-wave"
+      data-tone={tone}
+      role="img"
+      aria-label={showLatency ? "最近 24 小时综合延迟走势" : "最近 24 小时综合丢包走势"}
+    >
+      <defs>
+        <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1="0" y1="3" x2="0" y2={WAVE_H}>
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.24" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+
+      <line
+        x1="2"
+        y1={WAVE_H - 1.5}
+        x2={WAVE_W - 2}
+        y2={WAVE_H - 1.5}
+        stroke="rgba(238, 233, 223, 0.08)"
+        strokeWidth="0.75"
+      />
+
+      <g transform="translate(2, 0)">
+        {spline.area && <path d={spline.area} fill={`url(#${gradId})`} />}
+        {spline.line && (
+          <path
+            d={spline.line}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
+        {spline.endPt && (
+          <>
+            <circle
+              cx={spline.endPt.x}
+              cy={spline.endPt.y}
+              r="3.4"
+              fill="currentColor"
+              fillOpacity="0.24"
+            />
+            <circle
+              cx={spline.endPt.x}
+              cy={spline.endPt.y}
+              r="1.75"
+              fill="currentColor"
+            />
+          </>
+        )}
+      </g>
+
+      {lossDots.map((dot) => (
+        <circle
+          key={dot.key}
+          cx={dot.x}
+          cy={dot.y}
+          r={dot.severity === "bad" ? 2.1 : 1.65}
+          className={`cw-cn-loss-dot is-${dot.severity}`}
+        />
+      ))}
+    </svg>
+  );
+}
+
+/**
+ * 3px 24-segment optical health ribbon for compact 3-column ISP channels.
+ */
+function StatusRibbon({
+  trend,
+  fields,
+  label,
+}: {
+  trend: NetworkBucket[];
+  fields: ThemeConfig["home"]["fields"];
+  label: string;
+}) {
+  const slots = trend.length > 0 ? trend : null;
+  const count = slots ? slots.length : 24;
+
+  return (
+    <div
+      className="cw-cn-ribbon"
+      role="img"
+      aria-label={`${label}最近 24 小时质量状态带`}
+      style={{ "--cn-hours": count } as CSSProperties}
+    >
+      {slots
+        ? slots.map((bucket) => (
+            <span
+              key={bucket.startAt}
+              className="cw-cn-seg"
+              data-grade={resolveRibbonGrade(bucket, fields)}
+              aria-hidden="true"
+            />
+          ))
+        : Array.from({ length: 24 }, (_, i) => (
+            <span key={i} className="cw-cn-seg" data-grade="missing" aria-hidden="true" />
+          ))}
+    </div>
+  );
+}
+
+function IspChannel({
+  isp,
+  fields,
+}: {
+  isp: NetworkIspCurrent;
+  fields: ThemeConfig["home"]["fields"];
+}) {
+  const format = getDs().format;
+  const unconfigured = isp.targetCount === 0 && isp.state === "no-data";
+  const trend = isp.trend24h ?? EMPTY_HISTORY;
+  const latencyFmt = format.latency(isp.latencyMs);
+  const lossFmt = format.loss(isp.lossPct);
+  const latTone = resolveLatencyTone(isp.latencyMs, isp.latencySeverity);
+  const lossTone = resolveLossTone(isp.lossPct, isp.lossSeverity);
+  const lossOnly = !fields.latency && fields.packetLoss;
+
+  return (
+    <div className="cw-cn-isp" data-configured={!unconfigured}>
+      <div className="cw-cn-isp-top">
+        <span className="cw-cn-label">{isp.isp}</span>
+        {!unconfigured && fields.latency && fields.packetLoss && (
+          <span className="cw-cn-loss" data-tone={lossTone} title={`${isp.isp}丢包率 ${lossFmt.fullText}`}>
+            {lossFmt.text}
+          </span>
+        )}
+      </div>
+
+      <div className="cw-cn-isp-mid">
+        {unconfigured ? (
+          <span className="cw-cn-unset" title={`${isp.isp}未配置探测`}>—</span>
+        ) : lossOnly ? (
+          <PrimaryReading
+            value={lossFmt}
+            tone={lossTone}
+            title={`${isp.isp}丢包率 ${lossFmt.fullText}`}
+          />
+        ) : (
+          <PrimaryReading
+            value={latencyFmt}
+            tone={latTone}
+            title={`${isp.isp}延迟 ${latencyFmt.fullText}`}
+          />
+        )}
+      </div>
+
+      <StatusRibbon trend={unconfigured ? EMPTY_HISTORY : trend} fields={fields} label={isp.isp} />
+    </div>
+  );
+}
+
+export const CardNetwork = memo(function CardNetwork({
+  net,
+  mode,
+  fields,
+}: {
   net: NetworkView | undefined;
   mode: HomeNetworkMode;
   fields: ThemeConfig["home"]["fields"];
@@ -97,58 +374,91 @@ export const CardNetwork = memo(function CardNetwork({ net, mode, fields }: {
   const format = getDs().format;
   const isps = net?.isps ?? [];
   const useIsp = mode === "isp" && isps.some((isp) => isp.targetCount > 0);
-  const combined = net?.trend24h ?? emptyHistory;
-  const displayedTrends = useIsp ? isps.map((isp) => isp.trend24h ?? emptyHistory) : [combined];
-  const latencyMax = historyCeiling(displayedTrends, "latencyMs", 120);
-  const lossMax = historyCeiling(displayedTrends, "lossPct", 8);
-  const dual = fields.latency && fields.packetLoss;
+  const combined = net?.trend24h ?? EMPTY_HISTORY;
+
+  const latencyFmt = format.latency(net?.latencyMs);
+  const lossFmt = format.loss(net?.lossPct);
+  const latTone = resolveLatencyTone(net?.latencyMs, net?.latencySeverity);
+  const lossTone = resolveLossTone(net?.lossPct, net?.lossSeverity);
+  const lossOnly = !fields.latency && fields.packetLoss;
+
+  // Overall waveform tone reflects worst of enabled latency/loss severities
+  const waveTone: Tone = (() => {
+    if (lossOnly) {
+      if (lossTone === "bad") return "bad";
+      if (lossTone === "warn" || lossTone === "mild") return "warn";
+      return lossTone === "muted" ? "muted" : "good";
+    }
+    if (latTone === "bad" || (fields.packetLoss && lossTone === "bad")) return "bad";
+    if (latTone === "warn" || (fields.packetLoss && lossTone === "warn")) return "warn";
+    return latTone;
+  })();
+
+  const aggLabel = lossOnly ? "综合丢包" : fields.packetLoss ? "综合" : "综合延迟";
+  const aggTitle =
+    mode === "isp" && !useIsp
+      ? "未配置国内三网探测，自动展示综合读数"
+      : undefined;
 
   return (
     <div className="aura-card-foot">
-      <FluidHeightBox morphKey={useIsp ? "isp" : mode} durationMs={220}>
-        {useIsp ? (
-          <div key="isp" className="cw-card-network cw-card-network-isps" data-layout="isp">
-            {isps.map((isp) => {
-              const unconfigured = isp.targetCount === 0 && isp.state === "no-data";
-              const trend = isp.trend24h ?? emptyHistory;
-              return (
-                <div key={isp.code} className="cw-card-network-isp" data-configured={!unconfigured}>
-                  <span className="cw-card-network-isp-name">{isp.isp}</span>
-                  {unconfigured ? (
-                    <span className="cw-card-network-unset" title={`${isp.isp}未配置探测`}>—</span>
-                  ) : (
-                    <>
-                      <div className="cw-card-network-isp-values">
-                        {fields.latency && <NetworkReading metric="latencyMs" value={format.latency(isp.latencyMs)} tone={severityToTone(isp.latencySeverity)} />}
-                        {fields.packetLoss && <NetworkReading metric="lossPct" value={format.loss(isp.lossPct)} tone={severityToTone(isp.lossSeverity)} />}
-                      </div>
-                      <div className="cw-card-network-isp-trends" data-dual={dual}>
-                        {fields.latency && <MetricHistory trend={trend} metric="latencyMs" ceiling={latencyMax} />}
-                        {fields.packetLoss && <MetricHistory trend={trend} metric="lossPct" ceiling={lossMax} />}
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
+      {useIsp ? (
+        <div key="isp" className="cw-card-network cw-card-network-isps cw-foot-swap" data-layout="isp">
+          {isps.map((isp) => (
+            <IspChannel key={isp.code} isp={isp} fields={fields} />
+          ))}
+        </div>
+      ) : (
+        <div
+          key="aggregate"
+          className="cw-card-network cw-card-network-aggregate cw-foot-swap"
+          data-layout="aggregate"
+          title={aggTitle}
+        >
+          <div className="cw-cn-agg-left">
+            <div className="cw-cn-agg-top">
+              <span className="cw-cn-label">{aggLabel}</span>
+              {fields.latency && fields.packetLoss && (
+                <>
+                  <span className="cw-cn-dot" aria-hidden="true">·</span>
+                  <span
+                    className="cw-cn-loss"
+                    data-tone={lossTone}
+                    title={`综合丢包率 ${lossFmt.fullText}`}
+                  >
+                    丢包 {lossFmt.text}
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="cw-cn-agg-val">
+              {lossOnly ? (
+                <PrimaryReading
+                  value={lossFmt}
+                  tone={lossTone}
+                  title={`综合丢包率 ${lossFmt.fullText}`}
+                />
+              ) : (
+                <PrimaryReading
+                  value={latencyFmt}
+                  tone={latTone}
+                  title={`综合延迟 ${latencyFmt.fullText}`}
+                />
+              )}
+            </div>
           </div>
-        ) : (
-          <div key="aggregate" className="cw-card-network cw-card-network-aggregate" data-layout="aggregate" data-dual={dual}>
-            {fields.latency && (
-              <div className="cw-card-network-metric">
-                <NetworkReading metric="latencyMs" value={format.latency(net?.latencyMs)} tone={severityToTone(net?.latencySeverity)} />
-                <MetricHistory trend={combined} metric="latencyMs" ceiling={latencyMax} solid={mode === "aggregate"} />
-              </div>
-            )}
-            {fields.packetLoss && (
-              <div className="cw-card-network-metric">
-                <NetworkReading metric="lossPct" value={format.loss(net?.lossPct)} tone={severityToTone(net?.lossSeverity)} />
-                <MetricHistory trend={combined} metric="lossPct" ceiling={lossMax} solid={mode === "aggregate"} />
-              </div>
-            )}
+
+          <div className="cw-cn-agg-wave">
+            <AggregateWaveform
+              trend={combined}
+              tone={waveTone}
+              showLatency={fields.latency}
+              showLoss={fields.packetLoss}
+            />
           </div>
-        )}
-      </FluidHeightBox>
+        </div>
+      )}
     </div>
   );
 });

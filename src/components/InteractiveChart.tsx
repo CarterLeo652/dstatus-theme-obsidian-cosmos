@@ -740,7 +740,7 @@ export const InteractiveChart = memo(function InteractiveChart({
           <div
             role="status"
             className={`chart-tooltip ${hoverPct > 68 ? "is-left" : ""}`}
-            style={{ "--chart-point": `${hoverPct}%` } as CSSProperties}
+            style={{ "--chart-point": `${hoverPct}cqi` } as CSSProperties}
           >
             {hoverTime && <div className="chart-tip-time">{hoverTime}</div>}
             {norm.map((c) => (
