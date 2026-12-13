@@ -394,11 +394,11 @@ export const CardNetwork = memo(function CardNetwork({
     return latTone;
   })();
 
-  const aggLabel = lossOnly ? "综合丢包" : fields.packetLoss ? "综合" : "综合延迟";
   const aggTitle =
     mode === "isp" && !useIsp
       ? "未配置国内三网探测，自动展示综合读数"
       : undefined;
+  const dual = fields.latency && fields.packetLoss;
 
   return (
     <div className="aura-card-foot">
@@ -413,41 +413,30 @@ export const CardNetwork = memo(function CardNetwork({
           key="aggregate"
           className="cw-card-network cw-card-network-aggregate cw-foot-swap"
           data-layout="aggregate"
+          data-dual={dual}
           title={aggTitle}
         >
-          <div className="cw-cn-agg-left">
-            <div className="cw-cn-agg-top">
-              <span className="cw-cn-label">{aggLabel}</span>
-              {fields.latency && fields.packetLoss && (
-                <>
-                  <span className="cw-cn-dot" aria-hidden="true">·</span>
-                  <span
-                    className="cw-cn-loss"
-                    data-tone={lossTone}
-                    title={`综合丢包率 ${lossFmt.fullText}`}
-                  >
-                    丢包 {lossFmt.text}
-                  </span>
-                </>
-              )}
+          {fields.latency && (
+            <div className="cw-cn-agg-col">
+              <span className="cw-cn-label">综合延迟</span>
+              <PrimaryReading
+                value={latencyFmt}
+                tone={latTone}
+                title={`综合延迟 ${latencyFmt.fullText}`}
+              />
             </div>
+          )}
 
-            <div className="cw-cn-agg-val">
-              {lossOnly ? (
-                <PrimaryReading
-                  value={lossFmt}
-                  tone={lossTone}
-                  title={`综合丢包率 ${lossFmt.fullText}`}
-                />
-              ) : (
-                <PrimaryReading
-                  value={latencyFmt}
-                  tone={latTone}
-                  title={`综合延迟 ${latencyFmt.fullText}`}
-                />
-              )}
+          {fields.packetLoss && (
+            <div className="cw-cn-agg-col">
+              <span className="cw-cn-label">{dual ? "丢包" : "综合丢包"}</span>
+              <PrimaryReading
+                value={lossFmt}
+                tone={lossTone}
+                title={`综合丢包率 ${lossFmt.fullText}`}
+              />
             </div>
-          </div>
+          )}
 
           <div className="cw-cn-agg-wave">
             <AggregateWaveform
