@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode } from "react";
 
 interface SlidingPillGroupProps {
   activeKey: string;
@@ -6,6 +6,8 @@ interface SlidingPillGroupProps {
   children: ReactNode;
   role?: string;
   ariaLabel?: string;
+  durationMs?: number;
+  onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
 }
 
 interface PillBox {
@@ -22,6 +24,8 @@ export function SlidingPillGroup({
   children,
   role,
   ariaLabel,
+  durationMs = 320,
+  onKeyDown,
 }: SlidingPillGroupProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const thumbRef = useRef<HTMLSpanElement | null>(null);
@@ -85,10 +89,25 @@ export function SlidingPillGroup({
         width: `${box.w}px`,
         height: `${box.h}px`,
       });
-      const animation = thumb.animate([frame(from), frame(next)], {
-        duration: 340,
-        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-      });
+      const midX = from.x + (next.x - from.x) * 0.55;
+      const midY = from.y + (next.y - from.y) * 0.55;
+      const midW = from.w + (next.w - from.w) * 0.55;
+      const midH = from.h + (next.h - from.h) * 0.55;
+      const animation = thumb.animate(
+        [
+          { ...frame(from), boxShadow: "0 0 8px rgba(240, 179, 90, 0.16)" },
+          {
+            ...frame({ x: midX, y: midY, w: midW, h: midH }),
+            boxShadow: "0 0 20px rgba(240, 179, 90, 0.42), inset 0 1px 0 rgba(255, 240, 200, 0.35)",
+            offset: 0.48,
+          },
+          { ...frame(next), boxShadow: "0 0 10px rgba(240, 179, 90, 0.14)" },
+        ],
+        {
+          duration: durationMs,
+          easing: "cubic-bezier(0.22, 1.14, 0.36, 1)",
+        },
+      );
       animRef.current = animation;
       animation.onfinish = () => {
         if (animRef.current !== animation) return;
@@ -113,7 +132,7 @@ export function SlidingPillGroup({
       alive = false;
       ro.disconnect();
     };
-  }, [activeKey]);
+  }, [activeKey, durationMs]);
 
   useEffect(() => {
     return () => {
@@ -128,6 +147,7 @@ export function SlidingPillGroup({
       className={`${className} cw-slide-group`}
       role={role}
       aria-label={ariaLabel}
+      onKeyDown={onKeyDown}
     >
       <span ref={thumbRef} className="cw-pill-thumb" aria-hidden="true" />
       {children}

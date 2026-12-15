@@ -639,17 +639,17 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
     warpCallbackRef.current = (dir, animate) => {
       state.lastScrollY = window.scrollY;
       state.ignoreScrollUntil = performance.now() + 260;
-      if (!animate || reducedMotion) return;
+      if (!animate || reducedMotion || window.innerWidth <= 780) return;
+      // Bounded expressive starfield glide from current camZ so route changes feel lush without runaway depth.
       if (dir === "deep") {
-        // Gentle forward drift without 1-frame FOV recoil jolt
-        state.targetCamZ += 1.6;
-        state.warpTarget = 0.65;
+        state.targetCamZ = state.camZ + 1.5;
+        state.warpTarget = 0.58;
       } else if (dir === "back") {
-        state.targetCamZ += 0.55;
-        state.warpTarget = 0.3;
+        state.targetCamZ = state.camZ - 0.8;
+        state.warpTarget = 0.34;
       } else {
-        state.targetCamZ += 0.9;
-        state.warpTarget = 0.4;
+        state.targetCamZ = state.camZ + 1.05;
+        state.warpTarget = 0.45;
       }
     };
 
@@ -666,9 +666,26 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
       state.targetCamZ += delta * 0.011;
     };
 
+    let hoveringChart = false;
+    let chartHoverUntil = 0;
+
     const onPointerMove = (e: PointerEvent) => {
-      // Mouse-only parallax: touch taps on mobile should never yank the 3D starfield camera
+      // Mouse-only parallax: touch taps on mobile should never yank the 3D starfield camera.
+      // Pause parallax target updates & gently pace background draws while sweeping interactive charts/bars.
       if (reducedMotion || e.pointerType !== "mouse") return;
+      const target = e.target;
+      const inChart = Boolean(
+        target instanceof Element &&
+          target.closest(
+            "[data-chart-hover-guard], .chart-plot-interactive, .cw-thist-bars, .uptime-bars, .aura-nq-fleet-bars",
+          ),
+      );
+      if (inChart) {
+        hoveringChart = true;
+        chartHoverUntil = performance.now() + 360;
+        return;
+      }
+      hoveringChart = false;
       state.tmx = e.clientX / Math.max(1, window.innerWidth);
       state.tmy = e.clientY / Math.max(1, window.innerHeight);
     };
@@ -717,11 +734,17 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
       if (document.hidden || contextLost || !starProg || !nebulaProg || !lineProg) return;
       if (!reducedMotion) requestRender();
 
-      // Adaptive frame pacing: full 60fps during scroll/warp/mouse-parallax/meteor, 30fps when serene
-      const isInteractive =
+      // Adaptive frame pacing: full 60fps during scroll/warp/mouse-parallax/meteor, 30fps when serene,
+      // and gentle ~20fps while actively sweeping charts/bars so tooltip updates keep full frame budget.
+      const isRouteMoving =
         Math.abs(state.targetCamZ - state.camZ) > 0.012 ||
         state.warp > 0.006 ||
-        state.warpTarget > 0.006 ||
+        state.warpTarget > 0.006;
+      const chartPaced = hoveringChart && now < chartHoverUntil && !isRouteMoving;
+      if (!reducedMotion && lastRenderAt && chartPaced && now - lastRenderAt < 48) return;
+
+      const isInteractive =
+        isRouteMoving ||
         Math.abs(state.tmx - state.mx) > 0.0025 ||
         Math.abs(state.tmy - state.my) > 0.0025 ||
         meteor.active;

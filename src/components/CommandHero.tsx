@@ -398,7 +398,7 @@ export const CommandHero = memo(function CommandHero({
     if (overviewRes.availability !== "ok") message = fm.availability(overviewRes.availability).text;
     else if (overviewRes.error) message = fm.error(overviewRes.error).text;
     return <section className="aura-empty" aria-label="节点概况" role="status">{message}
-      {overviewRes.error && <button type="button" className="aura-pill-btn" onClick={() => void overviewRes.refresh()}>重试</button>}
+      {overviewRes.availability === "ok" && overviewRes.error && <button type="button" className="aura-pill-btn" onClick={() => void overviewRes.refresh()}>重试</button>}
     </section>;
   }
 

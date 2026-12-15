@@ -1,5 +1,5 @@
 import { LayoutGrid, List, RotateCcw, Search, Wifi, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CommandHero } from "../components/CommandHero";
 import { FluidHeightBox } from "../components/FluidHeightBox";
 import { ResourceNotice } from "../components/ResourceNotice";
@@ -8,10 +8,12 @@ import { SlidingPillGroup } from "../components/SlidingPillGroup";
 import { TitaniumSelect, type SelectOption } from "../components/TitaniumSelect";
 import type { SortKey, ThemeConfig } from "../dstatus-theme";
 import { getDs, useResource, useStore } from "../sdk";
+import { usePageReveal, type PageRevealMode } from "../utils/coldReveal";
 
 interface HomePageProps {
   config: ThemeConfig;
   onOpenNode: (sid: string) => void;
+  revealMode?: PageRevealMode;
 }
 
 const STATUS_OPTIONS: SelectOption<"all" | "online" | "offline">[] = [
@@ -23,9 +25,11 @@ const STATUS_OPTIONS: SelectOption<"all" | "online" | "offline">[] = [
 export function HomePage({
   config,
   onOpenNode,
+  revealMode = "off",
 }: HomePageProps) {
   const ds = getDs();
   const fm = ds.format;
+  const coldClass = usePageReveal(true, revealMode);
   const query = useStore(ds.homeQuery);
   const queryRes = useResource(ds.homeQuery.results);
   const allGroupsStore = useMemo(
@@ -36,17 +40,36 @@ export function HomePage({
   const netRes = useResource(ds.network);
   const prefView = useStore(ds.preferences.homeView);
   const prefNet = useStore(ds.preferences.homeNetwork);
+  const pinnedSids = useStore(ds.preferences.pinned);
+  const pinnedSet = useMemo(() => new Set(pinnedSids), [pinnedSids]);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (pinnedSids.length > 0 && !query.pinnedFirst) {
+      ds.homeQuery.set({ pinnedFirst: true });
+    }
+  }, [ds, pinnedSids.length, query.pinnedFirst]);
+
+  const onTogglePin = useCallback(
+    (sid: string) => {
+      const had = ds.preferences.pinned.get().includes(sid);
+      ds.preferences.pinned.toggle(sid);
+      if (!had) ds.homeQuery.set({ pinnedFirst: true });
+    },
+    [ds],
+  );
+
   const viewMode: "cards" | "list" = prefView === "list" ? "list" : "cards";
   const netMode = prefNet;
+  const [viewSwapped, setViewSwapped] = useState(false);
 
   const onSetView = useCallback(
     (next: "cards" | "list") => {
+      if (next !== viewMode) setViewSwapped(true);
       ds.preferences.homeView.set(next === "list" ? "list" : "card");
     },
-    [ds],
+    [ds, viewMode],
   );
 
   const onToggleNetMode = useCallback(() => {
@@ -84,12 +107,18 @@ export function HomePage({
   const visibleNodes = queryRes.data?.list ?? [];
   const totalCount = (allGroupsStore ? allGroupsRes : queryRes).data?.list.length ?? 0;
   const groups = queryRes.data?.groups ?? [];
+  const tags = config.home.tagsVisible ? (queryRes.data?.tags ?? []) : [];
   const networkMap = netRes.data ?? {};
 
   const activeGroup = query.groups?.[0] ?? "";
+  const activeTag = query.tags?.[0] ?? "";
   const activeStatus = (query.status ?? "all") as "all" | "online" | "offline";
   const activeSortBy = (query.sort?.by ?? "default") as SortKey;
   const activeSortDir = (query.sort?.dir ?? "desc") as "asc" | "desc";
+  const tagOptions = useMemo(
+    () => [{ value: "", label: "全部标签" }, ...tags.map((t) => ({ value: t.id, label: `${t.name} (${t.matchedCount})` }))],
+    [tags],
+  );
 
   useLayoutEffect(() => {
     const strip = filtersRef.current?.querySelector<HTMLElement>(".aura-pills");
@@ -123,21 +152,48 @@ export function HomePage({
     activeGroup || selectedRegions.length || activeStatus !== "all" || query.search?.trim() ||
     query.tags?.length || query.health?.length || (query.expiry && query.expiry !== "all"),
   );
+  const isDeniedOrUnavailable = !isLoading && queryRes.availability !== "ok";
+  const isFatalError = !isLoading && queryRes.availability === "ok" && Boolean(queryRes.error) && visibleNodes.length === 0;
+  const isHomeBlocked = isDeniedOrUnavailable || isFatalError;
 
   return (
-    <main className="aura-main">
-      {config.home.nodesEnabled && (
-        <CommandHero
-          config={config}
-          showRegions={showRegions}
-          showNetwork={showNetwork}
-          networkMap={networkMap}
-          selectedRegions={selectedRegions}
-          onSelectRegion={selectRegion}
-        />
-      )}
+    <main className={`aura-main ${coldClass}`.trim()}>
+      {isHomeBlocked ? (
+        <section className="aura-empty aura-home-blocked" role="status" aria-live="polite">
+          <div>
+            {isDeniedOrUnavailable
+              ? fm.availability(queryRes.availability).text
+              : fm.error(queryRes.error).text}
+          </div>
+          {isFatalError && (
+            <button
+              type="button"
+              className="aura-pill-btn is-active"
+              style={{ marginTop: 12 }}
+              onClick={() => {
+                void queryRes.refresh();
+                void ds.overview.refresh();
+              }}
+            >
+              <RotateCcw size={12} />
+              <span>重新加载</span>
+            </button>
+          )}
+        </section>
+      ) : (
+        <>
+          {config.home.nodesEnabled && (
+            <CommandHero
+              config={config}
+              showRegions={showRegions}
+              showNetwork={showNetwork}
+              networkMap={networkMap}
+              selectedRegions={selectedRegions}
+              onSelectRegion={selectRegion}
+            />
+          )}
 
-      <div className="aura-toolbar">
+          <div className="aura-toolbar">
         <div ref={filtersRef} className="aura-toolbar-left aura-home-filters">
           <SlidingPillGroup activeKey={activeGroup || "__all__"} role="group" ariaLabel="节点分组">
             <button
@@ -227,7 +283,18 @@ export function HomePage({
           </div>
 
           <div className="aura-control-row">
+            {tags.length > 0 && (
+              <TitaniumSelect
+                className="aura-ctrl-filter"
+                value={activeTag}
+                options={tagOptions}
+                ariaLabel="标签筛选"
+                onChange={(v) => ds.homeQuery.set({ tags: v ? [v] : [] })}
+              />
+            )}
+
             <TitaniumSelect
+              className="aura-ctrl-filter"
               value={activeStatus}
               options={STATUS_OPTIONS}
               ariaLabel="状态筛选"
@@ -235,6 +302,7 @@ export function HomePage({
             />
 
             <TitaniumSelect
+              className="aura-ctrl-sort"
               value={activeSortBy}
               options={sortOptions}
               ariaLabel="排序方式"
@@ -298,28 +366,11 @@ export function HomePage({
             <div key={i} className="cw-skel-card" />
           ))}
         </div>
-      ) : queryRes.availability !== "ok" ? (
-        <div className="aura-empty">
-          <div>{fm.availability(queryRes.availability).text}</div>
-        </div>
-      ) : queryRes.error && visibleNodes.length === 0 ? (
-        <div className="aura-empty">
-          <div>{fm.error(queryRes.error).text}</div>
-          <button
-            type="button"
-            className="aura-pill-btn is-active"
-            style={{ marginTop: 12 }}
-            onClick={() => void queryRes.refresh()}
-          >
-            <RotateCcw size={12} />
-            <span>重新加载</span>
-          </button>
-        </div>
       ) : (
         <FluidHeightBox
           morphKey={`${viewMode}:${activeGroup}:${selectedRegions.join(",")}:${activeStatus}:${visibleNodes.length}`}
         >
-          <div key={viewMode} className="cw-grid-morph">
+          <div key={viewMode} className={viewSwapped ? "cw-grid-morph is-cascade" : undefined}>
             <NodeGrid
               nodes={visibleNodes}
               networkMap={networkMap}
@@ -332,11 +383,15 @@ export function HomePage({
               onResetFilters={() => ds.homeQuery.reset()}
               sortBy={activeSortBy}
               sortDir={activeSortDir}
+              pinnedSet={pinnedSet}
+              onTogglePin={onTogglePin}
               onSortColumn={(by) => chooseSort(by, true)}
               onOpenNode={onOpenNode}
             />
           </div>
         </FluidHeightBox>
+      )}
+        </>
       )}
     </main>
   );

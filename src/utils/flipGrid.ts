@@ -71,13 +71,9 @@ export function useFlipGrid(
     const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
     const selector = `[data-${dataAttr}]`;
     const items = Array.from(container.querySelectorAll<HTMLElement>(selector));
-    // Loading a chart above the grid can move the entire grid between measurements.
-    // Only movement within the grid should animate its items.
-    const gridRect = container.getBoundingClientRect();
-    const originX = gridRect.left - container.scrollLeft;
-    const originY = gridRect.top - container.scrollTop;
-    // React has already reordered the DOM. Carry each interrupted animation's
-    // visible offset back to its previous layout position before starting a new one.
+    // React has already reordered the DOM. Capture each interrupted animation's
+    // visual rect before canceling, then measure true transform-free layout slots
+    // so CSS transforms like [data-reveal="wait"] translateY(24px) are never mistaken for layout moves.
     const animatedRects = new Map<HTMLElement, DOMRect>();
     for (const el of items) {
       if (running.has(el)) animatedRects.set(el, el.getBoundingClientRect());
@@ -85,6 +81,9 @@ export function useFlipGrid(
     for (const animation of running.values()) animation.cancel();
     running.clear();
 
+    const gridRect = container.getBoundingClientRect();
+    const originX = gridRect.left - container.scrollLeft;
+    const originY = gridRect.top - container.scrollTop;
     const visibleOffsets = new Map<HTMLElement, { x: number; y: number }>();
     const nextPos = new Map<string, { left: number; top: number }>();
 
@@ -94,7 +93,19 @@ export function useFlipGrid(
       const r = el.getBoundingClientRect();
       const animated = animatedRects.get(el);
       if (animated) visibleOffsets.set(el, { x: animated.left - r.left, y: animated.top - r.top });
-      nextPos.set(id, { left: r.left - originX, top: r.top - originY });
+      if (el.offsetParent === container) {
+        nextPos.set(id, { left: el.offsetLeft, top: el.offsetTop });
+      } else {
+        const style = getComputedStyle(el);
+        let tx = 0;
+        let ty = 0;
+        if (style.transform && style.transform !== "none") {
+          const m = new DOMMatrixReadOnly(style.transform);
+          tx = m.m41;
+          ty = m.m42;
+        }
+        nextPos.set(id, { left: r.left - tx - originX, top: r.top - ty - originY });
+      }
     }
 
     const prevPos = prevPosRef.current;

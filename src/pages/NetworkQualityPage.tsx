@@ -1,18 +1,22 @@
 import {
   ArrowDown,
+  ChevronLeft,
   ChevronRight,
+  Clock,
   GitCompare,
   Moon,
   Network,
   RotateCcw,
   Search,
+  Trophy,
   X,
 } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ChartPendingStatus } from "../components/ChartPendingStatus";
+import { TitaniumSelect } from "../components/TitaniumSelect";
 import { FluidCollapse, FluidHeightBox } from "../components/FluidHeightBox";
 import { InteractiveChart } from "../components/InteractiveChart";
-import { useChartPointer } from "../components/useChartPointer";
+import { useBarTipBelow, useChartPointer } from "../components/useChartPointer";
 import { ResourceNotice } from "../components/ResourceNotice";
 import { RegionFlag } from "../components/RegionFlag";
 import { SlidingPillGroup } from "../components/SlidingPillGroup";
@@ -20,6 +24,7 @@ import { MetricValue } from "../components/SmoothTelemetry";
 import { TargetChipReadout } from "../components/TargetChipReadout";
 import type {
   NetworkHealthBucket,
+  NetworkQualityBoard,
   NetworkQualityNode,
   NetworkQualityQuery,
   NetworkQualityQueryValue,
@@ -29,6 +34,7 @@ import type {
   RouteParams,
 } from "../dstatus-theme";
 import { getDs, useDisplayedWindow, useResource, useStore } from "../sdk";
+import { usePageReveal, type PageRevealMode } from "../utils/coldReveal";
 import { useFlipGrid } from "../utils/flipGrid";
 import { setRouteRange } from "../utils/routeQuery";
 import { severityToTone } from "../utils/metrics";
@@ -42,6 +48,23 @@ interface DisplayColumn {
   targetIds?: string[];
   expandable?: boolean;
   expanded?: boolean;
+}
+
+function medianOf(nums: number[]): number | null {
+  if (!nums.length) return null;
+  const sorted = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function sameReadMode(a?: NetworkQualityQuery["mode"], b?: NetworkQualityQuery["mode"]): boolean {
+  const ma = a ?? { kind: "all" };
+  const mb = b ?? { kind: "all" };
+  if (ma.kind !== mb.kind) return false;
+  if (ma.kind === "slot" && mb.kind === "slot") {
+    return ma.index === mb.index && ma.endAt === mb.endAt;
+  }
+  return true;
 }
 
 const fleetStateLabels = {
@@ -198,7 +221,7 @@ function ExpandedNodeSeries({
               >
                 <span
                   className={`aura-nq-target-dot ${active ? "is-active" : ""}`}
-                  style={dotColor ? { color: dotColor, background: "currentColor" } : undefined}
+                  style={active && dotColor ? { color: dotColor } : undefined}
                   aria-hidden="true"
                 />
                 <span className="aura-nq-target-name">{target.name}</span>
@@ -260,32 +283,109 @@ function CompareDrawer({
   colors,
   range,
   endAt,
+  snapshotNodes,
+  snapshotTargets,
+  windowLabel,
   onClear,
 }: {
   sids: string[];
   colors: Map<string, string>;
   range: NetworkQualityRange;
   endAt: number;
+  snapshotNodes?: NetworkQualityNode[] | null;
+  snapshotTargets?: NetworkTarget[];
+  windowLabel?: string;
   onClear: () => void;
 }) {
   const ds = getDs();
+  const fm = ds.format;
+  const useSnapshot = Boolean(snapshotNodes);
   const store = useMemo(
-    () => ds.networkQuality.compare(sids, range, endAt),
-    [ds, sids, range, endAt],
+    () => (useSnapshot ? null : ds.networkQuality.compare(sids, range, endAt)),
+    [ds, sids, range, endAt, useSnapshot],
   );
   const res = useResource(store);
-  const result = res.availability === "ok" ? res.data : null;
-  const pending = res.availability === "ok" && res.phase === "loading" && !res.error && !result;
-  const cmp = useDisplayedWindow("compare", result, pending);
-  const message = res.availability !== "ok" ? ds.format.availability(res.availability).text
-    : res.error && !cmp ? ds.format.error(res.error).text : null;
+  const result = !useSnapshot && res.availability === "ok" ? res.data : null;
+  const pending = !useSnapshot && res.availability === "ok" && res.phase === "loading" && !res.error && !result;
+  const resultPacket = useMemo(
+    () => (result ? { data: result, range } : null),
+    [result, range],
+  );
+  const committedPacket = useDisplayedWindow("compare", resultPacket, pending);
+  const cmp = committedPacket?.data ?? null;
+  const committedRange = committedPacket?.range ?? range;
+  const message = !useSnapshot
+    ? res.availability !== "ok"
+      ? fm.availability(res.availability).text
+      : res.error && !cmp
+        ? fm.error(res.error).text
+        : null
+    : null;
   const cmpGridRef = useRef<HTMLDivElement | null>(null);
+
+  const snapshotComparison = useMemo(() => {
+    if (!useSnapshot || !snapshotNodes) return null;
+    const picked = sids
+      .map((sid) => snapshotNodes.find((n) => n.sid === sid))
+      .filter((n): n is NetworkQualityNode => n != null);
+    if (picked.length < 2) return { commonTargets: [] as NetworkTarget[], nodes: [] as { node: NetworkQualityNode; wins: number }[] };
+    const commonTargets = (snapshotTargets ?? []).filter((t) =>
+      picked.every((n) => n.readings[t.id] != null),
+    );
+    const winsBySid = new Map<string, number>(picked.map((n) => [n.sid, 0]));
+    for (const t of commonTargets) {
+      let bestLat = Infinity;
+      let bestLoss = Infinity;
+      for (const n of picked) {
+        const r = n.readings[t.id];
+        if (!r || r.latencyMs == null || !Number.isFinite(r.latencyMs)) continue;
+        const loss = r.lossPct ?? Infinity;
+        if (r.latencyMs < bestLat || (r.latencyMs === bestLat && loss < bestLoss)) {
+          bestLat = r.latencyMs;
+          bestLoss = loss;
+        }
+      }
+      if (!Number.isFinite(bestLat)) continue;
+      for (const n of picked) {
+        const r = n.readings[t.id];
+        if (!r || r.latencyMs !== bestLat) continue;
+        const loss = r.lossPct ?? Infinity;
+        if (loss === bestLoss) {
+          winsBySid.set(n.sid, (winsBySid.get(n.sid) ?? 0) + 1);
+        }
+      }
+    }
+    return {
+      commonTargets,
+      nodes: picked.map((node) => ({ node, wins: winsBySid.get(node.sid) ?? 0 })),
+    };
+  }, [useSnapshot, snapshotNodes, snapshotTargets, sids]);
+
   // The SDK may reorder results when wins change. Keep each chosen node in its selection slot.
-  const nodes = sids
-    .map((sid) => cmp?.nodes.find((entry) => entry.node.sid === sid))
-    .filter((entry) => entry != null);
+  const commonTargets = useSnapshot
+    ? (snapshotComparison?.commonTargets ?? [])
+    : (cmp?.commonTargets ?? []);
+  const nodes = useSnapshot
+    ? (snapshotComparison?.nodes ?? [])
+    : sids
+        .map((sid) => cmp?.nodes.find((entry) => entry.node.sid === sid))
+        .filter((entry) => entry != null);
   const nodeOrder = nodes.map((entry) => entry.node.sid).join(",");
-  const hasReadings = Boolean(cmp?.commonTargets.length && nodes.length);
+  const hasReadings = Boolean(commonTargets.length && nodes.length);
+  const resolvedWindowLabel = windowLabel ? (
+    windowLabel.split(/(\([^)]+\))/).map((part, idx) =>
+      part.startsWith("(") ? <span key={idx} className="cw-nowrap">{part}</span> : part,
+    )
+  ) : cmp ? (
+    <>
+      <span className="cw-nowrap">{committedRange} 窗口</span>
+      {" · "}
+      <span className="cw-nowrap">{fm.dateTimeRange(cmp.startAt, cmp.endAt).text}</span>
+    </>
+  ) : (
+    <span className="cw-nowrap">{range} 窗口</span>
+  );
+
   useFlipGrid(
     cmpGridRef,
     nodeOrder,
@@ -304,7 +404,13 @@ function CompareDrawer({
       <div className="aura-panel-head">
         <div className="aura-panel-title">
           <GitCompare size={15} className="tone-gold" />
-          <span>多节点共同线路对比 ({sids.length} 台)</span>
+          <span>
+            多节点共同线路对比 <span className="cw-nowrap">({sids.length} 台)</span>
+          </span>
+          <span className="aura-panel-sub">
+            {resolvedWindowLabel}
+            {pending && hasReadings ? ` · 正在更新 ${range}…` : ""}
+          </span>
         </div>
         <button type="button" className="aura-pill-btn" onClick={onClear}>
           <X size={13} />
@@ -312,15 +418,15 @@ function CompareDrawer({
         </button>
       </div>
 
-      <ResourceNotice resource={res} />
+      {!useSnapshot && <ResourceNotice resource={res} />}
       <FluidHeightBox
-        morphKey={`${range}:${nodeOrder}:${cmp?.commonTargets.length ?? -1}`}
+        morphKey={`${useSnapshot ? windowLabel ?? "snap" : committedRange}:${nodeOrder}:${commonTargets.length}`}
         pending={pending && !hasReadings}
         placeholderHeight={110}
       >
         {message ? (
           <div className="tone-muted">{message}</div>
-        ) : !cmp || !hasReadings ? (
+        ) : !hasReadings ? (
           <div className="tone-muted" style={{ fontSize: 12.5 }}>
             所选节点之间暂无共同探测线路可供横向对比
           </div>
@@ -339,14 +445,14 @@ function CompareDrawer({
                   </span>
                 </div>
                 <div className="aura-nq-cmp-targets">
-                  {cmp.commonTargets.map((t) => {
+                  {commonTargets.map((t) => {
                     const r = entry.node.readings[t.id];
                     return (
                       <div key={t.id} className="aura-nq-cmp-row">
                         <span className="tone-muted">{t.name}</span>
                         <MetricValue
                           value={r?.latencyMs}
-                          format={(v) => ds.format.latency(Math.max(0, v)).text}
+                          format={(v) => fm.latency(Math.max(0, v)).text}
                           className={`tone-${severityToTone(r?.latencySeverity)}`}
                         />
                       </div>
@@ -358,14 +464,203 @@ function CompareDrawer({
           </div>
         )}
         {pending && hasReadings && (
-          <span role="status" className="cw-fluid-pending">正在更新 {range} 对比 · 暂显示上次读数</span>
+          <span role="status" className="cw-fluid-pending">正在更新 {range} 对比 · 暂显示 {committedRange} 读数</span>
         )}
       </FluidHeightBox>
     </section>
   );
 }
 
-export function NetworkQualityPage({ query }: { query?: RouteParams["query"] }) {
+function TargetRankDrawer({
+  targetId,
+  targetName,
+  range,
+  endAt,
+  snapshotNodes,
+  windowLabel,
+  onClose,
+}: {
+  targetId: string;
+  targetName: string;
+  range: NetworkQualityRange;
+  endAt: number;
+  snapshotNodes?: NetworkQualityNode[] | null;
+  windowLabel?: string;
+  onClose: () => void;
+}) {
+  const ds = getDs();
+  const fm = ds.format;
+  const useSnapshot = Boolean(snapshotNodes);
+  const store = useMemo(
+    () => (useSnapshot ? null : ds.networkQuality.target(targetId, range, endAt)),
+    [ds, targetId, range, endAt, useSnapshot],
+  );
+  const res = useResource(store);
+  const result = !useSnapshot && res.availability === "ok" ? res.data : null;
+  const pending = !useSnapshot && res.availability === "ok" && res.phase === "loading" && !res.error && !result;
+  const resultPacket = useMemo(
+    () => (result ? { data: result, range } : null),
+    [result, range],
+  );
+  const committedPacket = useDisplayedWindow(`target:${targetId}`, resultPacket, pending);
+  const targetVal = committedPacket?.data ?? null;
+  const committedRange = committedPacket?.range ?? range;
+  const message = !useSnapshot
+    ? res.availability !== "ok"
+      ? fm.availability(res.availability).text
+      : res.error && !targetVal
+        ? fm.error(res.error).text
+        : null
+    : null;
+
+  const nodes = useMemo(() => {
+    const raw = useSnapshot
+      ? (snapshotNodes ?? [])
+          .filter((n) => n.readings[targetId] != null)
+          .map((n) => ({ sid: n.sid, name: n.name, reading: n.readings[targetId] }))
+      : (targetVal?.nodes ?? []);
+    return [...raw].sort((a, b) => {
+      const la = a.reading.latencyMs;
+      const lb = b.reading.latencyMs;
+      if (la == null && lb == null) {
+        const pa = a.reading.lossPct;
+        const pb = b.reading.lossPct;
+        if (pa == null && pb == null) return 0;
+        if (pa == null) return 1;
+        if (pb == null) return -1;
+        return pa - pb;
+      }
+      if (la == null) return 1;
+      if (lb == null) return -1;
+      if (la !== lb) return la - lb;
+      const pa = a.reading.lossPct ?? Infinity;
+      const pb = b.reading.lossPct ?? Infinity;
+      return pa - pb;
+    });
+  }, [useSnapshot, snapshotNodes, targetId, targetVal?.nodes]);
+
+  const medianLatency = useMemo(() => {
+    if (!useSnapshot) return targetVal?.median.latencyMs ?? null;
+    return medianOf(
+      nodes
+        .map((n) => n.reading.latencyMs)
+        .filter((v): v is number => typeof v === "number" && Number.isFinite(v)),
+    );
+  }, [useSnapshot, targetVal?.median.latencyMs, nodes]);
+
+  const medianLoss = useMemo(() => {
+    if (!useSnapshot) return targetVal?.median.lossPct ?? null;
+    return medianOf(
+      nodes
+        .map((n) => n.reading.lossPct)
+        .filter((v): v is number => typeof v === "number" && Number.isFinite(v)),
+    );
+  }, [useSnapshot, targetVal?.median.lossPct, nodes]);
+
+  const resolvedWindowLabel =
+    windowLabel ??
+    (targetVal
+      ? `${committedRange} 窗口 · ${fm.dateTimeRange(targetVal.startAt, targetVal.endAt).text}`
+      : `${range} 窗口`);
+
+  const maxLatency = useMemo(() => {
+    let peak = 1;
+    for (const item of nodes) {
+      if (item.reading.latencyMs != null && item.reading.latencyMs > peak) {
+        peak = item.reading.latencyMs;
+      }
+    }
+    return peak;
+  }, [nodes]);
+
+  const rankListRef = useRef<HTMLDivElement | null>(null);
+  const rankOrderKey = nodes.map((n) => n.sid).join(",");
+  useFlipGrid(rankListRef, rankOrderKey, {
+    dataAttr: "rank-sid",
+    resetKey: targetId,
+    moveDuration: 380,
+    enterDuration: 340,
+    staggerMs: 24,
+    maxStaggerItems: 10,
+    enterScale: 0.985,
+    enterY: 8,
+  });
+
+  return (
+    <section className="aura-panel aura-nq-rank" aria-label={`${targetName} 跨节点延迟排名`}>
+      <div className="aura-panel-head">
+        <div className="aura-panel-title">
+          <Trophy size={14} className="tone-gold" />
+          <span>跨节点延迟排名 · {targetVal?.target.name || targetName}</span>
+          <span className="aura-panel-sub">
+            {resolvedWindowLabel}
+            {medianLatency != null ? ` · 中位 ${fm.latency(medianLatency).text}` : ""}
+            {medianLoss != null ? ` · 丢包 ${fm.loss(medianLoss).text}` : ""}
+            {pending && nodes.length > 0 ? ` · 正在更新 ${range}…` : ""}
+          </span>
+        </div>
+        <button type="button" className="aura-pill-btn" onClick={onClose}>
+          <X size={13} />
+          <span>关闭排名</span>
+        </button>
+      </div>
+
+      {!useSnapshot && <ResourceNotice resource={res} />}
+      <FluidHeightBox
+        morphKey={`${targetId}:${useSnapshot ? windowLabel ?? "snap" : committedRange}:${nodes.length}`}
+        pending={pending && !nodes.length}
+        placeholderHeight={120}
+      >
+        {message ? (
+          <div className="tone-muted">{message}</div>
+        ) : nodes.length === 0 ? (
+          <div className="tone-muted" style={{ fontSize: 12.5 }}>
+            当前时间范围内暂无该探测点的节点排名数据
+          </div>
+        ) : (
+          <div key={targetId} ref={rankListRef} className="aura-nq-rank-list" aria-busy={pending}>
+            {nodes.map((entry, idx) => {
+              const lat = entry.reading.latencyMs;
+              const loss = entry.reading.lossPct;
+              const barPct = lat != null ? Math.max(4, Math.min(100, (lat / maxLatency) * 100)) : 0;
+              const latTone = severityToTone(entry.reading.latencySeverity);
+              return (
+                <button
+                  key={entry.sid}
+                  type="button"
+                  data-rank-sid={entry.sid}
+                  style={{ "--row-i": Math.min(idx, 10) } as CSSProperties}
+                  className="aura-nq-rank-row"
+                  onClick={() => ds.router.navigate(ds.router.href("node", { sid: entry.sid, tab: "network-quality" }))}
+                  title={`${entry.name} · 点击查看网络质量详情`}
+                >
+                  <span className={`aura-nq-rank-pos ${idx === 0 ? "is-top" : ""}`}>#{idx + 1}</span>
+                  <span className="aura-nq-rank-name">{entry.name}</span>
+                  <span className="aura-nq-rank-track" aria-hidden="true">
+                    <span
+                      className={`aura-nq-rank-fill is-${latTone}`}
+                      style={{ transform: `scaleX(${(barPct / 100).toFixed(4)})` }}
+                    />
+                  </span>
+                  <span className="aura-nq-rank-metrics">
+                    <span className={`aura-nq-rank-val tone-${latTone}`}>
+                      {lat != null ? fm.latency(Math.max(0, lat)).text : "—"}
+                    </span>
+                    <span className={`aura-nq-rank-loss tone-${loss != null && loss > 0 ? severityToTone(entry.reading.lossSeverity) : "muted"}`}>
+                      {loss != null ? fm.loss(Math.max(0, loss)).text : "—"}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </FluidHeightBox>
+    </section>
+  );
+}
+
+export function NetworkQualityPage({ query, revealMode = "off" }: { query?: RouteParams["query"]; revealMode?: PageRevealMode }) {
   const ds = getDs();
   const { available, denied } = useStore(ds.networkQuality.ranges);
   const range = available.find((r) => r === query?.range)
@@ -383,47 +678,271 @@ export function NetworkQualityPage({ query }: { query?: RouteParams["query"] }) 
       </main>
     );
   }
-  return <NetworkQualityBoard range={range} availRanges={available} />;
+  return <NetworkQualityBoard range={range} availRanges={available} revealMode={revealMode} />;
 }
 
-function NetworkQualityBoard({ range, availRanges }: {
+const FleetHealthStrip = memo(function FleetHealthStrip({
+  fleetTrend,
+  rangeKey,
+  selectionKey,
+  selectedIndex,
+  busy = false,
+  onToggleSlot,
+}: {
+  fleetTrend: NetworkQualityBoard["fleetTrend"];
+  rangeKey?: NetworkQualityRange;
+  selectionKey: string;
+  selectedIndex: number | null;
+  busy?: boolean;
+  onToggleSlot: (idx: number) => void;
+}) {
+  const fm = getDs().format;
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const pointer = useChartPointer(fleetTrend.length, "bucket", selectionKey);
+  const hoveredIdx = pointer.selected;
+  const barsRef = pointer.ref;
+  const tipBelow = useBarTipBelow(wrapRef, hoveredIdx != null);
+
+  // Smooth ghost crossfade + left-to-right radar wave when switching time windows (keeps interactive DOM & focus stable).
+  const prevStripRef = useRef<{ key?: NetworkQualityRange; bars: NetworkQualityBoard["fleetTrend"] } | null>(null);
+  const [ghostState, setGhostState] = useState<{ bars: NetworkQualityBoard["fleetTrend"]; seq: number } | null>(null);
+  const ghostTimerRef = useRef<number | null>(null);
+  const barAnimsRef = useRef<Animation[]>([]);
+
+  useLayoutEffect(() => {
+    const prev = prevStripRef.current;
+    prevStripRef.current = { key: rangeKey, bars: fleetTrend };
+    if (
+      !prev ||
+      !rangeKey ||
+      prev.key === rangeKey ||
+      !prev.bars.length ||
+      !fleetTrend.length ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    setGhostState((cur) => ({ bars: prev.bars, seq: (cur?.seq ?? 0) + 1 }));
+    for (const a of barAnimsRef.current) a.cancel();
+    barAnimsRef.current = [];
+    const container = barsRef.current;
+    if (container) {
+      const items = Array.from(container.children) as HTMLElement[];
+      const stepMs = Math.min(11, Math.round(220 / Math.max(1, items.length)));
+      items.forEach((bar, idx) => {
+        barAnimsRef.current.push(
+          bar.animate(
+            [
+              { opacity: 0.24, transform: "scaleY(0.62) translate3d(0, 1.5px, 0)", transformOrigin: "center bottom" },
+              { opacity: 1, transform: "scaleY(1) translate3d(0, 0, 0)", transformOrigin: "center bottom" },
+            ],
+            {
+              duration: 300,
+              delay: idx * stepMs,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              fill: "backwards",
+            },
+          ),
+        );
+      });
+    }
+    if (ghostTimerRef.current != null) window.clearTimeout(ghostTimerRef.current);
+    ghostTimerRef.current = window.setTimeout(() => {
+      ghostTimerRef.current = null;
+      setGhostState(null);
+    }, 400);
+  }, [rangeKey, fleetTrend, barsRef]);
+
+  useEffect(() => {
+    return () => {
+      if (ghostTimerRef.current != null) window.clearTimeout(ghostTimerRef.current);
+      for (const a of barAnimsRef.current) a.cancel();
+      barAnimsRef.current = [];
+    };
+  }, []);
+
+  return (
+    <div ref={wrapRef} className="aura-nq-fleet-bars-wrap">
+      {ghostState && (
+        <div
+          key={`fleet-ghost-${ghostState.seq}`}
+          className="aura-nq-fleet-bars aura-nq-fleet-bars-ghost"
+          aria-hidden="true"
+        >
+          {ghostState.bars.map((b, idx) => {
+            const cls =
+              b.state === "ok"
+                ? "is-good"
+                : b.state === "latency-spike" || b.state === "loss-warning"
+                  ? "is-warn"
+                  : b.state === "loss-critical"
+                    ? "is-bad"
+                    : "";
+            return <span key={idx} className={`aura-nq-fleet-bar ${cls}`} />;
+          })}
+        </div>
+      )}
+      <div
+        id="aura-nq-fleet-bars"
+        ref={barsRef}
+        className={`aura-nq-fleet-bars ${busy ? "is-busy" : ""}`}
+        data-chart-hover-guard="true"
+        role="group"
+        aria-busy={busy}
+        aria-disabled={busy}
+        aria-label="全网健康走势，点击任意时段可回看历史延迟矩阵，可用左右方向键切换"
+        aria-describedby={hoveredIdx != null ? "aura-fleet-tip" : undefined}
+        style={{ touchAction: "pan-y pinch-zoom" }}
+        {...pointer.handlers}
+        onKeyDown={(event) => {
+          pointer.handlers.onKeyDown(event);
+          if ((event.key === "Enter" || event.key === " ") && hoveredIdx != null) {
+            event.preventDefault();
+            if (!busy) onToggleSlot(hoveredIdx);
+          }
+        }}
+        onClick={(event) => {
+          if (busy) return;
+          const el = barsRef.current;
+          if (!el || !fleetTrend.length) return;
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0) return;
+          const ratio = Math.max(0, Math.min(0.9999, (event.clientX - rect.left) / rect.width));
+          onToggleSlot(Math.floor(ratio * fleetTrend.length));
+        }}
+      >
+        {fleetTrend.map((b, idx) => {
+          const cls =
+            b.state === "ok"
+              ? "is-good"
+              : b.state === "latency-spike" || b.state === "loss-warning"
+                ? "is-warn"
+                : b.state === "loss-critical"
+                  ? "is-bad"
+                  : "";
+          const isSelected = selectedIndex === idx;
+          return (
+            <span
+              key={idx}
+              className={`aura-nq-fleet-bar is-clickable ${cls} ${hoveredIdx === idx ? "is-hovered" : ""} ${isSelected ? "is-selected" : ""}`}
+            />
+          );
+        })}
+      </div>
+      {hoveredIdx != null && fleetTrend[hoveredIdx] && (() => {
+        const b = fleetTrend[hoveredIdx];
+        const pct = ((hoveredIdx + 0.5) / fleetTrend.length) * 100;
+        return (
+          <div
+            id="aura-fleet-tip"
+            role="status"
+            className={`cw-bar-tip ${tipBelow ? "is-below" : ""}`}
+            style={{ "--bucket-position": `${pct}%` } as CSSProperties}
+          >
+            <span className="tone-muted aura-nq-fleet-tip-time">{fm.dateTimeRange(b.startAt, b.endAt).text}</span>
+            <span className={b.state === "no-data" ? "tone-muted" : undefined}>{fleetStateLabels[b.state]}</span>
+            {b.state !== "no-data" && (
+              <>
+                {b.baselineMs != null && <span className="tone-gold">基线 {fm.latency(b.baselineMs).text}</span>}
+                {b.lossCount > 0 && <span>丢包节点 {b.lossCount}</span>}
+                {b.spikeCount > 0 && <span>突增节点 {b.spikeCount}</span>}
+              </>
+            )}
+          </div>
+        );
+      })()}
+    </div>
+  );
+});
+
+function NetworkQualityBoard({ range, availRanges, revealMode }: {
   range: NetworkQualityRange;
   availRanges: NetworkQualityRange[];
+  revealMode: PageRevealMode;
 }) {
   const ds = getDs();
   const fm = ds.format;
+  const coldClass = usePageReveal(true, revealMode, revealMode === "cold" ? 1800 : 1050);
+  const configRes = useResource(ds.configuration);
+  const defaultNodeScope = (configRes.data ?? ds.config).networkQuality.defaultNodeScope;
   const [groupBy, setGroupBy] = useState<"isp" | "target">("isp");
+  const [selectedGroupId, setSelectedGroupId] = useState<string>("");
   const [search, setSearch] = useState("");
   const [issuesOnly, setIssuesOnly] = useState(false);
   const [peakMode, setPeakMode] = useState(false);
+  const [selectedSlot, setSelectedSlot] = useState<{ range: NetworkQualityRange; index: number; endAt: number } | null>(null);
   const [sortCol, setSortCol] = useState<NetworkQualityQuery["sort"]>(undefined);
   const [subSort, setSubSort] = useState<{ targetId: string; dir: "asc" | "desc" } | null>(null);
   const [expandedSid, setExpandedSid] = useState<string | null>(null);
   const [expandedIspIds, setExpandedIspIds] = useState<string[]>([]);
   const [compareMode, setCompareMode] = useState(false);
   const [compareSids, setCompareSids] = useState<string[]>([]);
+  const [rankedTarget, setRankedTarget] = useState<{ id: string; name: string } | null>(null);
   const compareColors = useSeriesPalette("compare", compareSids);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const matrixRef = useRef<HTMLDivElement | null>(null);
   const columnAnimations = useRef(new Map<HTMLElement, Animation>());
   const prevColLeftRef = useRef<Map<string, number>>(new Map());
+  const knownGroupsRef = useRef(new Map<string, string>());
+  const snapshotCacheRef = useRef<{ key: string; map: Map<string, NetworkQualityNode> }>({
+    key: "",
+    map: new Map(),
+  });
   const lastCompareRef = useRef<{
     sids: string[]; colors: Map<string, string>; range: NetworkQualityRange; endAt: number;
   } | null>(null);
+  const lastRankRef = useRef<{
+    id: string; name: string; range: NetworkQualityRange; endAt: number;
+  } | null>(null);
+  const lastSlotRef = useRef<{ index: number; endAt: number; startAt: number; bucketEndAt: number; total: number } | null>(null);
+
+  useEffect(() => {
+    setSelectedSlot(null);
+  }, [range]);
+
+  const activeSlot = selectedSlot && selectedSlot.range === range ? selectedSlot : null;
 
   const options = useMemo<NetworkQualityQuery>(
     () => ({
       groupBy,
+      status: defaultNodeScope,
       search: search.trim() || undefined,
       issuesOnly,
-      mode: peakMode ? { kind: "peak" } : { kind: "all" },
+      mode: activeSlot
+        ? { kind: "slot", index: activeSlot.index, endAt: activeSlot.endAt }
+        : peakMode
+          ? { kind: "peak" }
+          : { kind: "all" },
       sort: sortCol,
     }),
-    [groupBy, search, issuesOnly, peakMode, sortCol],
+    [groupBy, defaultNodeScope, search, issuesOnly, activeSlot, peakMode, sortCol],
   );
   const queryStore = useMemo(() => ds.networkQuality.query(range, options), [ds, range, options]);
   const res = useResource(queryStore);
-  const result = res.availability === "ok" && res.data?.range === range ? res.data : null;
+  // When comparing nodes or viewing target ranking in peak/slot mode while search or issuesOnly filters the matrix,
+  // also read the unfiltered snapshot window so drawer cards & rankings stay complete across range/mode switches.
+  const needUnfilteredSnapshot =
+    ((compareMode && compareSids.length >= 2) || Boolean(rankedTarget)) &&
+    (Boolean(search.trim()) || issuesOnly) &&
+    (options.mode?.kind === "peak" || options.mode?.kind === "slot");
+  const unfilteredSnapshotStore = useMemo(
+    () =>
+      needUnfilteredSnapshot
+        ? ds.networkQuality.query(range, {
+            groupBy: "isp",
+            status: defaultNodeScope,
+            mode: options.mode,
+          })
+        : null,
+    [ds, needUnfilteredSnapshot, range, defaultNodeScope, options.mode],
+  );
+  const unfilteredSnapshotRes = useResource(unfilteredSnapshotStore);
+  const result =
+    res.availability === "ok" &&
+    res.data?.range === range &&
+    sameReadMode(res.data.mode, options.mode)
+      ? res.data
+      : null;
   const pending = res.availability === "ok" && res.phase === "loading" && !res.error && !result;
   const lastResult = useRef<{
     options: NetworkQualityQuery; board: NetworkQualityQueryValue;
@@ -436,20 +955,72 @@ function NetworkQualityBoard({ range, availRanges }: {
   const displayedSort = retained ? retained.options.sort : sortCol;
   const displayedSubSort = retained ? retained.subSort : subSort;
   const overallSortActive = !displayedSubSort && displayedSort?.by === "latency" && !displayedSort.id;
+  const jitterSortActive = !displayedSubSort && displayedSort?.by === "jitter" && !displayedSort.id;
   const displayedIspIds = retained?.expandedIspIds ?? expandedIspIds;
   useLayoutEffect(() => {
     if (result) lastResult.current = { options, board: result, expandedIspIds, subSort };
     else if (!retained) lastResult.current = null;
   }, [options, result, retained, expandedIspIds, subSort]);
 
-  const fleetPointer = useChartPointer(data?.fleetTrend.length ?? 0, "bucket", `${range}:${peakMode}:${groupBy}:${issuesOnly}:${search}`);
-  const hoveredFleetIdx = fleetPointer.selected;
-  const fleetBarsRef = fleetPointer.ref;
+  const fleetSelectionKey = `${range}:${groupBy}:${issuesOnly}:${search}`;
+
+  const describeMode = (mode: NetworkQualityQuery["mode"], r: NetworkQualityRange, trend?: NetworkQualityBoard["fleetTrend"]) => {
+    if (mode?.kind === "slot") {
+      const b = trend?.[mode.index];
+      return b ? `第 ${mode.index + 1} 段 (${fm.dateTimeRange(b.startAt, b.endAt).text})` : `第 ${mode.index + 1} 段`;
+    }
+    if (mode?.kind === "peak") return `${r} 晚高峰`;
+    return `${r} 最新`;
+  };
+  const pendingStatusText = retained
+    ? `正在加载 ${describeMode(options.mode, range, data?.fleetTrend)} · 当前显示 ${describeMode(retained.board.mode, retained.board.range, retained.board.fleetTrend)}`
+    : "";
+  const displayedSlotIdx = data?.mode.kind === "slot" ? data.mode.index : null;
+  const displayedSlotBucket = displayedSlotIdx != null && data ? data.fleetTrend[displayedSlotIdx] ?? null : null;
+  const showSlotBar = Boolean(data && activeSlot && data.range === range && data.fleetTrend[activeSlot.index]);
+  if (data) {
+    const reqBucket = activeSlot && data.range === range ? data.fleetTrend[activeSlot.index] ?? null : null;
+    if (reqBucket && activeSlot) {
+      lastSlotRef.current = {
+        index: activeSlot.index,
+        endAt: activeSlot.endAt,
+        startAt: reqBucket.startAt,
+        bucketEndAt: reqBucket.endAt,
+        total: data.fleetTrend.length,
+      };
+    } else if (displayedSlotBucket && displayedSlotIdx != null && data.mode.kind === "slot") {
+      lastSlotRef.current = {
+        index: displayedSlotIdx,
+        endAt: data.mode.endAt,
+        startAt: displayedSlotBucket.startAt,
+        bucketEndAt: displayedSlotBucket.endAt,
+        total: data.fleetTrend.length,
+      };
+    }
+  }
 
   const showCompareDrawer = Boolean(data && compareMode && compareSids.length >= 2);
   if (showCompareDrawer && data) {
     lastCompareRef.current = { sids: compareSids, colors: compareColors, range: data.range, endAt: data.endAt };
   }
+  const showTargetDrawer = Boolean(data && rankedTarget);
+  if (showTargetDrawer && data && rankedTarget) {
+    lastRankRef.current = { id: rankedTarget.id, name: rankedTarget.name, range: data.range, endAt: data.endAt };
+  }
+
+  const dataEndAt = data?.endAt;
+  const dataRange = data?.range;
+  const fleetLen = data?.fleetTrend.length ?? 0;
+  const rangeSwitching = Boolean(pending && dataRange != null && dataRange !== range);
+  const toggleFleetSlot = useCallback((idx: number) => {
+    if (rangeSwitching || dataRange !== range || dataEndAt == null || idx < 0 || idx >= fleetLen) return;
+    setPeakMode(false);
+    setSelectedSlot((prev) =>
+      prev && prev.range === range && prev.index === idx
+        ? null
+        : { range, index: idx, endAt: prev && prev.range === range ? prev.endAt : dataEndAt },
+    );
+  }, [rangeSwitching, dataRange, range, dataEndAt, fleetLen]);
 
   const targetNameById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -495,8 +1066,42 @@ function NetworkQualityBoard({ range, availRanges }: {
     return out;
   }, [data?.columns, displayedGroup, expandedIspSet, targetNameById]);
 
+  const groupCatalog = useMemo(() => {
+    const map = knownGroupsRef.current;
+    for (const n of data?.nodes ?? []) {
+      for (const g of n.groups) {
+        map.set(g.id, g.name);
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ value: id, label: name }));
+  }, [data?.nodes]);
+
+  const snapshotNodesForDrawer = useMemo(() => {
+    if (!data || (data.mode.kind !== "slot" && data.mode.kind !== "peak")) return null;
+    const key = `${data.range}:${data.endAt}:${data.mode.kind}:${data.mode.kind === "slot" ? data.mode.index : ""}`;
+    if (snapshotCacheRef.current.key !== key) {
+      snapshotCacheRef.current = { key, map: new Map() };
+    }
+    const unfiltered =
+      unfilteredSnapshotRes.availability === "ok" &&
+      unfilteredSnapshotRes.data?.range === data.range &&
+      sameReadMode(unfilteredSnapshotRes.data.mode, data.mode)
+        ? unfilteredSnapshotRes.data
+        : null;
+    for (const node of unfiltered?.nodes ?? []) {
+      snapshotCacheRef.current.map.set(node.sid, node);
+    }
+    for (const node of data.nodes) {
+      snapshotCacheRef.current.map.set(node.sid, node);
+    }
+    return Array.from(snapshotCacheRef.current.map.values());
+  }, [data, unfilteredSnapshotRes.availability, unfilteredSnapshotRes.data]);
+
   const sortedNodes = useMemo(() => {
-    const list = data?.nodes ?? [];
+    const raw = data?.nodes ?? [];
+    const list = selectedGroupId
+      ? raw.filter((n) => n.groups.some((g) => g.id === selectedGroupId))
+      : raw;
     if (!displayedSubSort) return list;
     const copy = list.slice();
     copy.sort((a, b) => {
@@ -510,21 +1115,35 @@ function NetworkQualityBoard({ range, availRanges }: {
       return displayedSubSort.dir === "asc" ? la - lb : lb - la;
     });
     return copy;
-  }, [data?.nodes, displayedSubSort]);
+  }, [data?.nodes, selectedGroupId, displayedSubSort]);
 
   const matrixStyle = useMemo(() => {
-    const averageWidth = 130;
-    const widths = displayColumns.map((col) => col.kind === "target" ? 144 : 134);
-    const readingWidth = widths.reduce((total, width) => total + width, averageWidth);
+    const targetCount = displayColumns.filter((c) => c.kind === "target").length;
+    const ispCount = displayColumns.length - targetCount;
     return {
-      minWidth: `calc(var(--nq-node-width) + ${readingWidth}px)`,
+      minWidth: `calc(var(--nq-node-width) + var(--nq-trend-width, 118px) + var(--nq-avg-col, 124px) + ${ispCount} * var(--nq-isp-col, 126px) + ${targetCount} * var(--nq-target-col, 138px) + var(--nq-jitter-col, 88px))`,
       "--nq-columns": [
-        "minmax(var(--nq-node-width), 1.55fr)",
-        `minmax(${averageWidth}px, 0.95fr)`,
-        ...widths.map((width) => `minmax(${width}px, 1fr)`),
+        "minmax(var(--nq-node-width), 1.45fr)",
+        "var(--nq-trend-width, 118px)",
+        "minmax(var(--nq-avg-col, 124px), 0.9fr)",
+        ...displayColumns.map((col) =>
+          col.kind === "target"
+            ? "minmax(var(--nq-target-col, 138px), 1fr)"
+            : "minmax(var(--nq-isp-col, 126px), 1fr)",
+        ),
+        "var(--nq-jitter-col, 88px)",
       ].join(" "),
     } as CSSProperties;
   }, [displayColumns]);
+
+  const toggleJitterSort = () => {
+    setSubSort(null);
+    setSortCol((prev) =>
+      prev && prev.by === "jitter" && !prev.id
+        ? { by: "jitter", dir: prev.dir === "asc" ? "desc" : "asc" }
+        : { by: "jitter", dir: "asc" },
+    );
+  };
 
   const toggleSort = (col?: DisplayColumn) => {
     if (col && col.parentId) {
@@ -578,9 +1197,9 @@ function NetworkQualityBoard({ range, availRanges }: {
   const rowOrderKey = sortedNodes.map((n) => n.sid).join(",");
   useFlipGrid(matrixRef, rowOrderKey, {
     dataAttr: "nq-sid",
-    moveDuration: 380,
-    enterDuration: 300,
-    staggerMs: 20,
+    moveDuration: 400,
+    enterDuration: 360,
+    staggerMs: 24,
     maxStaggerItems: 10,
     enterScale: 1,
     enterY: 8,
@@ -588,6 +1207,95 @@ function NetworkQualityBoard({ range, availRanges }: {
   });
 
   const displayedRange = data?.range;
+  const windowCommitKey = data
+    ? `${data.range}:${data.mode.kind === "slot" ? `slot-${data.mode.index}-${data.mode.endAt}` : data.mode.kind}`
+    : "";
+  const prevCellTextsRef = useRef<Map<string, string>>(new Map());
+  const prevCommitKeyRef = useRef<string>("");
+  const cellAnimationsRef = useRef<Animation[]>([]);
+  const [matrixSheenSeq, setMatrixSheenSeq] = useState(0);
+
+  // Pure-GPU top-down data ripple on changed cells & mini-trends during window/slot switches.
+  // Column entrances & shifts are owned exclusively by the horizontal FLIP effect below (no duplicate conflict).
+  useLayoutEffect(() => {
+    for (const anim of cellAnimationsRef.current) anim.cancel();
+    cellAnimationsRef.current = [];
+    const matrix = matrixRef.current;
+    if (!matrix || !windowCommitKey) return;
+    const isWindowSwitch = prevCommitKeyRef.current !== "" && prevCommitKeyRef.current !== windowCommitKey;
+    prevCommitKeyRef.current = windowCommitKey;
+
+    const prevTexts = prevCellTextsRef.current;
+    const nextTexts = new Map<string, string>();
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const ease = "cubic-bezier(0.22, 1, 0.36, 1)";
+
+    if (isWindowSwitch && !reduced) {
+      setMatrixSheenSeq((s) => s + 1);
+    }
+
+    const groups = Array.from(matrix.querySelectorAll<HTMLElement>(".aura-nq-group"));
+    groups.forEach((group, rowIdx) => {
+      if (isWindowSwitch && !reduced && rowIdx < 14) {
+        const miniBars = group.querySelector<HTMLElement>(".aura-nq-row-bars");
+        if (miniBars) {
+          cellAnimationsRef.current.push(
+            miniBars.animate(
+              [
+                { opacity: 0.16, transform: "scaleY(0.55)", transformOrigin: "center bottom" },
+                { opacity: 1, transform: "scaleY(1)", transformOrigin: "center bottom" },
+              ],
+              {
+                duration: 380,
+                delay: rowIdx * 24,
+                easing: ease,
+                fill: "backwards",
+              },
+            ),
+          );
+        }
+      }
+
+      const rowCells = Array.from(group.querySelectorAll<HTMLElement>(".aura-nq-cell[data-val-key]"));
+      rowCells.forEach((cell, colIdx) => {
+        const k = cell.dataset.valKey!;
+        const txt = cell.textContent?.trim() ?? "";
+        nextTexts.set(k, txt);
+        if (isWindowSwitch && !reduced) {
+          const oldTxt = prevTexts.get(k);
+          if (oldTxt !== undefined && oldTxt !== txt) {
+            const anim = cell.animate(
+              [
+                {
+                  opacity: 0.18,
+                  transform: "translate3d(0, 4px, 0)",
+                  textShadow: "0 0 12px rgba(240, 179, 90, 0.45)",
+                },
+                {
+                  opacity: 1,
+                  transform: "translate3d(0, 0, 0)",
+                  textShadow: "0 0 0 rgba(240, 179, 90, 0)",
+                },
+              ],
+              {
+                duration: 420,
+                delay: Math.min(rowIdx, 12) * 24 + Math.min(colIdx, 8) * 10,
+                easing: ease,
+                fill: "backwards",
+              },
+            );
+            cellAnimationsRef.current.push(anim);
+          }
+        }
+      });
+    });
+
+    prevCellTextsRef.current = nextTexts;
+    return () => {
+      for (const anim of cellAnimationsRef.current) anim.cancel();
+      cellAnimationsRef.current = [];
+    };
+  }, [windowCommitKey, rowOrderKey]);
 
   // Horizontal GPU FLIP when expanding/collapsing ISP sub-columns or switching groupBy mode
   const colOrderKey = displayColumns.map((c) => `${c.kind}-${c.id}`).join(",");
@@ -598,6 +1306,32 @@ function NetworkQualityBoard({ range, availRanges }: {
       running.clear();
     };
   }, []);
+
+  // Re-baseline column local coordinates on viewport/container resize so expanding a column
+  // after resizing or rotating never FLIP-animates from stale pre-resize coordinates.
+  useEffect(() => {
+    const matrix = matrixRef.current;
+    if (!matrix) return;
+    const scroller = matrix.parentElement;
+    const syncCols = () => {
+      if (columnAnimations.current.size > 0) return;
+      const matrixLeft = matrix.getBoundingClientRect().left;
+      const heads = Array.from(matrix.querySelectorAll<HTMLElement>(".aura-nq-head [data-col-key]"));
+      const fresh = new Map<string, number>();
+      for (const head of heads) {
+        if (head.dataset.colKey) fresh.set(head.dataset.colKey, head.getBoundingClientRect().left - matrixLeft);
+      }
+      prevColLeftRef.current = fresh;
+    };
+    const ro = new ResizeObserver(syncCols);
+    ro.observe(matrix);
+    if (scroller) ro.observe(scroller);
+    window.addEventListener("resize", syncCols, { passive: true });
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", syncCols);
+    };
+  }, [data?.range]);
 
   useLayoutEffect(() => {
     const matrix = matrixRef.current;
@@ -631,18 +1365,18 @@ function NetworkQualityBoard({ range, availRanges }: {
       if (oldX !== undefined && Math.abs(dx) <= 1.5) continue;
 
       const entering = oldX === undefined;
-      const delay = entering ? Math.min(enterIdx++, 6) * 38 : 0;
+      const delay = entering ? Math.min(enterIdx++, 6) * 34 : 0;
       const cells = matrix.querySelectorAll<HTMLElement>(`[data-col-key="${CSS.escape(key)}"]`);
       for (const cell of cells) {
         const animation = entering
           ? cell.animate([
-              { opacity: 0, transform: "translate3d(-16px, 0, 0) scaleX(0.92)", transformOrigin: "left center" },
+              { opacity: 0, transform: "translate3d(-16px, 0, 0) scaleX(0.94)", transformOrigin: "left center" },
               { opacity: 1, transform: "translate3d(0, 0, 0) scaleX(1)", transformOrigin: "left center" },
-            ], { duration: 360, delay, easing: "cubic-bezier(0.16, 1, 0.3, 1)", fill: "backwards" })
+            ], { duration: 420, delay, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "backwards" })
           : cell.animate([
               { transform: `translate3d(${dx.toFixed(1)}px, 0, 0)` },
               { transform: "translate3d(0, 0, 0)" },
-            ], { duration: 380, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+            ], { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
         running.set(cell, animation);
         animation.onfinish = () => {
           if (running.get(cell) === animation) running.delete(cell);
@@ -652,14 +1386,14 @@ function NetworkQualityBoard({ range, availRanges }: {
   }, [colOrderKey]);
 
   return (
-    <main className="aura-main">
+    <main className={`aura-main ${coldClass}`.trim()}>
       <div className="aura-beam-shell">
         <section className="aura-page-head">
           <div className="aura-page-head-row">
             <div>
               <div className="aura-page-eyebrow aura-nq-eyebrow">
-                <span aria-hidden={Boolean(retained)}>NETWORK TELEMETRY · LATENCY MATRIX</span>
-                <span role="status">{retained ? `正在更新 ${range} · 当前显示 ${retained.board.range}` : ""}</span>
+                <span aria-hidden={Boolean(pendingStatusText)}>NETWORK TELEMETRY · LATENCY MATRIX</span>
+                <span role="status">{pendingStatusText}</span>
               </div>
               <h1 className="aura-page-title">
                 <Network size={20} className="tone-gold" />
@@ -667,7 +1401,7 @@ function NetworkQualityBoard({ range, availRanges }: {
               </h1>
             </div>
 
-            <SlidingPillGroup activeKey={range}>
+            <SlidingPillGroup activeKey={range} className="aura-pills aura-nq-range-pills">
               {availRanges.map((r) => (
                 <button
                   key={r}
@@ -704,7 +1438,9 @@ function NetworkQualityBoard({ range, availRanges }: {
           ) : data?.fleetTrend && data.fleetTrend.length > 0 ? (
             <div className="aura-nq-fleet">
               <div className="aura-nq-fleet-meta">
-                <span>全网 {data.fleetTrend.length} 段健康走势</span>
+                <span key={`fleet-cnt-${data.range}`} className="cw-val-flip">
+                  全网 {data.fleetTrend.length} 段健康走势
+                </span>
                 <span className="tone-muted">
                   在线 <MetricValue value={data.summary.online} format={(v) => String(Math.round(v))} />/{data.summary.total} · 适用线路{" "}
                   <MetricValue value={data.summary.lineCount} format={(v) => String(Math.round(v))} />
@@ -716,61 +1452,84 @@ function NetworkQualityBoard({ range, availRanges }: {
                   ) : null}
                 </span>
               </div>
-              <div className="aura-nq-fleet-bars-wrap">
-                <div ref={fleetBarsRef} className="aura-nq-fleet-bars" role="group"
-                  inert={Boolean(retained)}
-                  aria-label="全网健康走势，可用左右方向键读取各时段"
-                  aria-describedby={hoveredFleetIdx != null ? "aura-fleet-tip" : undefined}
-                  style={{ touchAction: "pan-y pinch-zoom" }}
-                  {...fleetPointer.handlers}>
-                  {data.fleetTrend.map((b, idx) => {
-                    const cls =
-                      b.state === "ok"
-                        ? "is-good"
-                        : b.state === "latency-spike" || b.state === "loss-warning"
-                          ? "is-warn"
-                          : b.state === "loss-critical"
-                            ? "is-bad"
-                            : "";
-                    return (
-                      <span
-                        key={idx}
-                        className={`aura-nq-fleet-bar ${cls} ${hoveredFleetIdx === idx ? "is-hovered" : ""}`}
-                      />
-                    );
-                  })}
-                </div>
-                {hoveredFleetIdx != null && data.fleetTrend[hoveredFleetIdx] && (() => {
-                  const b = data.fleetTrend[hoveredFleetIdx];
-                  const pct = ((hoveredFleetIdx + 0.5) / data.fleetTrend.length) * 100;
-                  return (
-                    <div
-                      id="aura-fleet-tip" role="status"
-                      className="cw-bar-tip"
-                      style={{ "--bucket-position": `${pct}%` } as CSSProperties}
-                    >
-                      <span className="tone-muted aura-nq-fleet-tip-time">{fm.dateTimeRange(b.startAt, b.endAt).text}</span>
-                      <span className={b.state === "no-data" ? "tone-muted" : undefined}>{fleetStateLabels[b.state]}</span>
-                      {b.state !== "no-data" && (
-                        <>
-                          {b.baselineMs != null && <span className="tone-gold">基线 {fm.latency(b.baselineMs).text}</span>}
-                          {b.lossCount > 0 && <span>丢包节点 {b.lossCount}</span>}
-                          {b.spikeCount > 0 && <span>突增节点 {b.spikeCount}</span>}
-                        </>
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
+              <FleetHealthStrip
+                fleetTrend={data.fleetTrend}
+                rangeKey={data.range}
+                selectionKey={fleetSelectionKey}
+                selectedIndex={activeSlot?.index ?? null}
+                busy={rangeSwitching}
+                onToggleSlot={toggleFleetSlot}
+              />
               <div className="aura-nq-fleet-axis">
-                <span>
+                <span key={`fleet-start-${data.range}`} className="cw-val-flip">
                   {fm.dateTime(
                     data.startAt,
                     data.range === "1h" || data.range === "6h" ? "time" : "datetime",
                   ).text}
                 </span>
-                <span>最新</span>
+                <span className="aura-nq-fleet-hint">
+                  {rangeSwitching ? (
+                    `正在切换至 ${range}…`
+                  ) : (
+                    <>
+                      <span>点击任意时段回看快照</span>
+                      <span className="aura-nq-fleet-now"> · 最新</span>
+                    </>
+                  )}
+                </span>
               </div>
+              <FluidCollapse open={showSlotBar && !rangeSwitching} unmountOnExit returnFocusId="aura-nq-fleet-bars" className="cw-collapse-zero">
+                {lastSlotRef.current && (() => {
+                  const snap = lastSlotRef.current;
+                  const canPrev = !rangeSwitching && snap.index > 0;
+                  const canNext = !rangeSwitching && snap.index < snap.total - 1;
+                  const isSyncingSlot = Boolean(retained && activeSlot && displayedSlotIdx !== activeSlot.index);
+                  return (
+                    <div className="aura-nq-slot-bar" role="status">
+                      <span className="aura-nq-slot-info">
+                        <Clock size={12} className="tone-gold" />
+                        <strong>{isSyncingSlot ? "正在加载时段" : "历史时段回看"}</strong>
+                        <span key={`slot-span-${snap.index}-${snap.startAt}`} className="cw-val-flip">
+                          {fm.dateTimeRange(snap.startAt, snap.bucketEndAt).text}
+                        </span>
+                        <span key={`slot-idx-${snap.index}-${snap.total}`} className="tone-muted cw-val-flip">
+                          ({snap.index + 1}/{snap.total})
+                        </span>
+                        {isSyncingSlot && data && (
+                          <span className="tone-muted">· 表格暂显 {describeMode(data.mode, data.range, data.fleetTrend)}</span>
+                        )}
+                      </span>
+                      <span className="aura-nq-slot-actions">
+                        <button
+                          type="button"
+                          className="aura-nq-slot-btn"
+                          disabled={!canPrev}
+                          aria-label="上一时段"
+                          onClick={() => canPrev && setSelectedSlot({ range, index: snap.index - 1, endAt: snap.endAt })}
+                        >
+                          <ChevronLeft size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="aura-nq-slot-btn"
+                          disabled={!canNext}
+                          aria-label="下一时段"
+                          onClick={() => canNext && setSelectedSlot({ range, index: snap.index + 1, endAt: snap.endAt })}
+                        >
+                          <ChevronRight size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="aura-nq-slot-exit"
+                          onClick={() => setSelectedSlot(null)}
+                        >
+                          回到最新
+                        </button>
+                      </span>
+                    </div>
+                  );
+                })()}
+              </FluidCollapse>
             </div>
           ) : null}
         </section>
@@ -778,8 +1537,8 @@ function NetworkQualityBoard({ range, availRanges }: {
 
       <ResourceNotice resource={res} />
       <div className="aura-toolbar">
-        <div className="aura-toolbar-left">
-          <SlidingPillGroup activeKey={groupBy}>
+        <div className="aura-toolbar-left aura-nq-toolbar-left">
+          <SlidingPillGroup activeKey={groupBy} className="aura-pills aura-nq-group-pills">
             <button
               type="button"
               className={`aura-pill-btn ${groupBy === "isp" ? "is-active" : ""}`}
@@ -807,7 +1566,15 @@ function NetworkQualityBoard({ range, availRanges }: {
             </button>
           </SlidingPillGroup>
 
-          <div className="aura-pills">
+          <div className="aura-pills aura-nq-filter-pills">
+            {(groupCatalog.length > 1 || Boolean(selectedGroupId)) && (
+              <TitaniumSelect
+                ariaLabel="按分组筛选节点"
+                value={selectedGroupId}
+                options={[{ value: "", label: "全部分组" }, ...groupCatalog]}
+                onChange={setSelectedGroupId}
+              />
+            )}
             <button
               type="button"
               className={`aura-pill-btn ${issuesOnly ? "is-active" : ""}`}
@@ -821,7 +1588,10 @@ function NetworkQualityBoard({ range, availRanges }: {
                 type="button"
                 className={`aura-pill-btn ${peakMode ? "is-active" : ""}`}
                 aria-pressed={peakMode}
-                onClick={() => setPeakMode((v) => !v)}
+                onClick={() => {
+                  setSelectedSlot(null);
+                  setPeakMode((v) => !v);
+                }}
                 title="切换北京时间 20:00–24:00 晚高峰口径"
               >
                 <Moon size={12} />
@@ -901,13 +1671,53 @@ function NetworkQualityBoard({ range, availRanges }: {
             colors={lastCompareRef.current.colors}
             range={lastCompareRef.current.range}
             endAt={lastCompareRef.current.endAt}
+            snapshotNodes={snapshotNodesForDrawer}
+            snapshotTargets={data.targets}
+            windowLabel={
+              data.mode.kind === "slot" && displayedSlotBucket
+                ? `回看第 ${data.mode.index + 1} 段 · ${fm.dateTimeRange(displayedSlotBucket.startAt, displayedSlotBucket.endAt).text}`
+                : data.mode.kind === "peak"
+                  ? `${data.range} 晚高峰 (20:00–24:00)`
+                  : undefined
+            }
             onClear={toggleCompareMode}
           />
         ) : null}
       </FluidCollapse>
 
+      <FluidCollapse
+        open={showTargetDrawer}
+        unmountOnExit
+        returnFocusId={lastRankRef.current ? `aura-nq-rank-btn-${lastRankRef.current.id}` : undefined}
+        className="cw-collapse-main"
+      >
+        {data && lastRankRef.current ? (
+          <TargetRankDrawer
+            targetId={lastRankRef.current.id}
+            targetName={lastRankRef.current.name}
+            range={data.range}
+            endAt={data.endAt}
+            snapshotNodes={snapshotNodesForDrawer}
+            windowLabel={
+              data.mode.kind === "slot" && displayedSlotBucket
+                ? `回看第 ${data.mode.index + 1} 段 · ${fm.dateTimeRange(displayedSlotBucket.startAt, displayedSlotBucket.endAt).text}`
+                : data.mode.kind === "peak"
+                  ? `${data.range} 晚高峰 (20:00–24:00)`
+                  : undefined
+            }
+            onClose={() => setRankedTarget(null)}
+          />
+        ) : null}
+      </FluidCollapse>
+
+      <div className="aura-nq-legend-bar" aria-label="延迟与丢包色阶图例">
+        <span className="aura-nq-legend-item"><span className="aura-nq-legend-dot is-good" />良好 / 正常</span>
+        <span className="aura-nq-legend-item"><span className="aura-nq-legend-dot is-warn" />延迟偏高</span>
+        <span className="aura-nq-legend-item"><span className="aura-nq-legend-dot is-bad" />异常或高丢包</span>
+      </div>
+
       <FluidHeightBox
-        morphKey={`${displayedRange}:${issuesOnly}:${search}:${sortedNodes.length}`}
+        morphKey={`${displayedRange}:${selectedGroupId}:${issuesOnly}:${search}:${sortedNodes.length}`}
         pending={pending && !retained}
         placeholderHeight={340}
       >
@@ -931,10 +1741,33 @@ function NetworkQualityBoard({ range, availRanges }: {
         ) : !data || sortedNodes.length === 0 ? (
           <div className="aura-empty cw-chip-pop">当前筛选条件下暂无网络质量数据</div>
         ) : (
-          <div className="aura-nq-scroll" aria-busy={Boolean(retained)} inert={Boolean(retained)}>
+          <div
+            className="aura-nq-scroll"
+            aria-busy={Boolean(retained)}
+            inert={Boolean(retained)}
+            onFocusCapture={(event) => {
+              const container = event.currentTarget;
+              const target = event.target instanceof HTMLElement ? event.target : null;
+              if (!target || target.closest(".aura-nq-sticky")) return;
+              const sticky = container.querySelector<HTMLElement>(".aura-nq-sticky");
+              const stickyRight = sticky ? sticky.getBoundingClientRect().right : container.getBoundingClientRect().left;
+              const rect = target.getBoundingClientRect();
+              const box = container.getBoundingClientRect();
+              const pad = 8;
+              if (rect.left < stickyRight + pad) {
+                container.scrollLeft = Math.max(0, container.scrollLeft - (stickyRight + pad - rect.left));
+              } else if (rect.right > box.right - pad) {
+                container.scrollLeft += rect.right - (box.right - pad);
+              }
+            }}
+          >
             <div ref={matrixRef} className="aura-nq-matrix" style={matrixStyle}>
+            {matrixSheenSeq > 0 && (
+              <span key={`nq-sheen-${matrixSheenSeq}`} className="cw-panel-sheen-line" aria-hidden="true" />
+            )}
             <div className="aura-nq-head">
               <div className="aura-nq-cell aura-nq-sticky">节点</div>
+              <div className="aura-nq-cell aura-nq-trend-head">质量走势</div>
               <button
                 type="button"
                 className={`aura-nq-cell aura-nq-sort ${overallSortActive ? "is-sorted" : ""}`}
@@ -972,6 +1805,24 @@ function NetworkQualityBoard({ range, availRanges }: {
                         className={`tone-gold cw-sort-arrow ${active && dir === "asc" ? "is-asc" : ""}`}
                       />
                     </button>
+                    {col.kind === "target" && (
+                      <button
+                        type="button"
+                        id={`aura-nq-rank-btn-${col.id}`}
+                        className={`aura-nq-rank-btn ${rankedTarget?.id === col.id ? "is-active" : ""}`}
+                        aria-pressed={rankedTarget?.id === col.id}
+                        aria-label={`查看 ${col.name} 跨节点延迟排名`}
+                        title={`查看 ${col.name} 跨节点延迟排名`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRankedTarget((prev) =>
+                            prev?.id === col.id ? null : { id: col.id, name: col.name },
+                          );
+                        }}
+                      >
+                        <Trophy size={10} />
+                      </button>
+                    )}
                     {col.expandable && (
                       <button
                         type="button"
@@ -994,9 +1845,21 @@ function NetworkQualityBoard({ range, availRanges }: {
                   </div>
                 );
               })}
+              <button
+                type="button"
+                className={`aura-nq-cell aura-nq-sort aura-nq-jitter-head ${jitterSortActive ? "is-sorted" : ""}`}
+                onClick={toggleJitterSort}
+              >
+                <span>抖动</span>
+                <ArrowDown
+                  size={11}
+                  aria-hidden="true"
+                  className={`tone-gold cw-sort-arrow ${jitterSortActive && displayedSort?.dir === "asc" ? "is-asc" : ""}`}
+                />
+              </button>
             </div>
 
-            {sortedNodes.map((node) => {
+            {sortedNodes.map((node, rowIdx) => {
               const isOpen = expandedSid === node.sid;
               const isCompared = compareSids.includes(node.sid);
               const atCompareLimit = !isCompared && compareSids.length >= 6;
@@ -1004,10 +1867,19 @@ function NetworkQualityBoard({ range, availRanges }: {
               const toggleExpanded = () => setExpandedSid(isOpen ? null : node.sid);
               const toggleId = `aura-nq-toggle-${node.sid}`;
               return (
-                <div key={node.sid} data-nq-sid={node.sid} className="aura-nq-group">
+                <div
+                  key={node.sid}
+                  data-nq-sid={node.sid}
+                  className="aura-nq-group"
+                  style={{ "--row-i": Math.min(rowIdx, 8) } as CSSProperties}
+                >
                   <div
                     className={`aura-nq-row ${isOpen ? "is-open" : ""}`}
-                    onClick={toggleExpanded}
+                    onClick={() => {
+                      const sel = window.getSelection();
+                      if (sel && sel.type === "Range" && sel.toString().length > 0) return;
+                      toggleExpanded();
+                    }}
                   >
                     <div className="aura-nq-cell aura-nq-sticky aura-nq-node">
                       <span
@@ -1041,16 +1913,32 @@ function NetworkQualityBoard({ range, availRanges }: {
                       </button>
                     </div>
 
+                    <div className="aura-nq-cell aura-nq-trend-cell" aria-hidden="true">
+                      <span className="aura-nq-row-bars">
+                        {(node.health ?? []).slice(-24).map((b, bi) => {
+                          const cls =
+                            b.state === "ok"
+                              ? "is-good"
+                              : b.state === "latency-spike" || b.state === "loss-warning"
+                                ? "is-warn"
+                                : b.state === "loss-critical"
+                                  ? "is-bad"
+                                  : "";
+                          return <span key={bi} className={`aura-nq-row-bar ${cls}`} />;
+                        })}
+                      </span>
+                    </div>
+
                     <div
-                      className={`aura-nq-cell tone-${severityToTone(node.summary.reading.latencySeverity)}`}
+                      data-val-key={`${node.sid}:overall`}
+                      className={`aura-nq-cell aura-nq-reading-cell tone-${severityToTone(node.summary.reading.latencySeverity)}`}
                     >
                       <MetricValue
                         value={node.summary.reading.latencyMs}
                         format={(v) => fm.latency(Math.max(0, v)).text}
                       />
                       {node.summary.reading.lossPct != null ? (
-                        <span className="tone-muted" style={{ fontSize: 10.5 }}>
-                          {" "}
+                        <span className="tone-muted aura-nq-loss-sub">
                           <MetricValue
                             value={node.summary.reading.lossPct}
                             format={(v) => fm.loss(Math.max(0, v)).text}
@@ -1068,7 +1956,8 @@ function NetworkQualityBoard({ range, availRanges }: {
                         <div
                           key={`${col.kind}-${col.id}`}
                           data-col-key={`${col.kind}-${col.id}`}
-                          className={`aura-nq-cell ${isSub ? "is-subcol" : ""} tone-${severityToTone(r?.latencySeverity)}`}
+                          data-val-key={`${node.sid}:${col.kind}-${col.id}`}
+                          className={`aura-nq-cell aura-nq-reading-cell ${isSub ? "is-subcol" : ""} tone-${severityToTone(r?.latencySeverity)}`}
                         >
                           <MetricValue
                             value={r?.latencyMs}
@@ -1076,10 +1965,9 @@ function NetworkQualityBoard({ range, availRanges }: {
                           />
                           {r?.lossPct != null && r.lossPct > 0 ? (
                             <span
-                              className={`tone-${severityToTone(r.lossSeverity)}`}
-                              style={{ fontSize: 10.5 }}
+                              className={`aura-nq-loss-sub tone-${severityToTone(r.lossSeverity)}`}
                             >
-                              {" ("}
+                              {"("}
                               <MetricValue
                                 value={r.lossPct}
                                 format={(v) => fm.loss(Math.max(0, v)).text}
@@ -1090,6 +1978,13 @@ function NetworkQualityBoard({ range, availRanges }: {
                         </div>
                       );
                     })}
+
+                    <div data-val-key={`${node.sid}:jitter`} className="aura-nq-cell aura-nq-jitter-cell tone-muted">
+                      <MetricValue
+                        value={node.summary.reading.jitterMs}
+                        format={(v) => fm.latency(Math.max(0, v)).text}
+                      />
+                    </div>
                   </div>
 
                   <FluidCollapse open={isOpen} returnFocusId={toggleId} unmountOnExit className="cw-collapse-zero aura-nq-row-detail">

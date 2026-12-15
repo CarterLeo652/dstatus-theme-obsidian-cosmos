@@ -14,6 +14,7 @@ interface TitaniumSelectProps<T extends string = string> {
   ariaLabel: string;
   prefix?: string;
   placement?: "auto" | "below";
+  className?: string;
 }
 
 export function TitaniumSelect<T extends string = string>({
@@ -23,6 +24,7 @@ export function TitaniumSelect<T extends string = string>({
   ariaLabel,
   prefix,
   placement,
+  className,
 }: TitaniumSelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -98,7 +100,7 @@ export function TitaniumSelect<T extends string = string>({
   }
 
   return (
-    <div ref={wrapRef} className={`ti-select-wrap ${open ? "is-open" : ""}`}
+    <div ref={wrapRef} className={`ti-select-wrap ${open ? "is-open" : ""} ${className ?? ""}`.trim()}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}>

@@ -111,6 +111,7 @@ export function buildSmoothSeries(
     min?: number;
     max: number;
     yExponent?: number;
+    xFractions?: number[];
   },
 ): SplineResult {
   const n = values.length;
@@ -127,10 +128,11 @@ export function buildSmoothSeries(
   let cur: SplinePoint[] = [];
   let lastValid: SplinePoint | null = null;
 
+  const useCustomX = Boolean(opts.xFractions && opts.xFractions.length === n);
   for (let i = 0; i < n; i++) {
     const v = values[i];
     if (typeof v === "number" && Number.isFinite(v)) {
-      const x = i * stepX;
+      const x = useCustomX ? opts.xFractions![i] * opts.width : i * stepX;
       const y = opts.height - padBottom - normalizeY(v, minVal, opts.max, yExp) * usableH;
       const pt = { x, y };
       cur.push(pt);

@@ -118,9 +118,14 @@ function AggregateWaveform({
   const gradId = `cwCnArea-${uid}`;
 
   const rawValues: (number | null)[] = trend.map((b) => {
-    if (b.state === "no-data" || b.state === "unresponsive") return null;
+    if (b.state === "no-data") return null;
+    if (b.state === "unresponsive") {
+      return showLatency ? null : (validNum(b.lossPct) ?? 100);
+    }
     return showLatency ? validNum(b.latencyMs) : validNum(b.lossPct);
   });
+
+  const hasUnresponsive = trend.some((b) => b.state === "unresponsive");
 
   let minV = Infinity;
   let maxV = -Infinity;
@@ -133,7 +138,7 @@ function AggregateWaveform({
     }
   }
 
-  if (validCount === 0) {
+  if (validCount === 0 && !hasUnresponsive) {
     return (
       <svg
         className="cw-cn-wave"
@@ -157,27 +162,29 @@ function AggregateWaveform({
   let scaleMin: number;
   let scaleMax: number;
   if (showLatency) {
-    const spread = maxV - minV;
-    const pad = Math.max(spread * 0.42, Math.max(1.8, maxV * 0.34));
-    scaleMin = Math.max(0, minV - pad);
-    scaleMax = Math.max(scaleMin + 2.5, maxV + pad);
+    const spread = validCount > 0 ? maxV - minV : 0;
+    const pad = Math.max(spread * 0.42, Math.max(1.8, (validCount > 0 ? maxV : 10) * 0.34));
+    scaleMin = validCount > 0 ? Math.max(0, minV - pad) : 0;
+    scaleMax = validCount > 0 ? Math.max(scaleMin + 2.5, maxV + pad) : 10;
   } else {
     scaleMin = 0;
-    scaleMax = Math.max(5, maxV * 1.25);
+    scaleMax = Math.max(5, validCount > 0 ? maxV * 1.15 : 100);
   }
 
-  const spline = buildSmoothSeries(rawValues, {
-    width: WAVE_W,
-    height: WAVE_H,
-    padTop: WAVE_PAD_TOP,
-    padBottom: WAVE_PAD_BOTTOM,
-    min: scaleMin,
-    max: scaleMax,
-  });
+  const spline = validCount > 0
+    ? buildSmoothSeries(rawValues, {
+        width: WAVE_W,
+        height: WAVE_H,
+        padTop: WAVE_PAD_TOP,
+        padBottom: WAVE_PAD_BOTTOM,
+        min: scaleMin,
+        max: scaleMax,
+      })
+    : { line: "", area: "", endPt: null };
 
-  // Collect packet-loss overlay dots when plotting latency
+  // Collect packet-loss / unresponsive overlay dots when plotting latency
   const lossDots: { key: number; xPct: number; y: number; severity: "mild" | "warn" | "bad" }[] = [];
-  if (showLatency && showLoss && trend.length > 0) {
+  if (showLatency && (showLoss || hasUnresponsive) && trend.length > 0) {
     const usableH = Math.max(4, WAVE_H - WAVE_PAD_TOP - WAVE_PAD_BOTTOM);
     const denom = Math.max(1, trend.length - 1);
     for (let i = 0; i < trend.length; i++) {
@@ -366,6 +373,15 @@ function IspChannel({
             title={`${isp.isp}延迟 ${latencyFmt.fullText}`}
           />
         )}
+        {!unconfigured && isp.route && (
+          <span
+            className="cw-cn-route"
+            data-tier={isp.route.tier}
+            title={`${isp.isp}回程 · ${isp.route.label}`}
+          >
+            {isp.route.short || isp.route.label}
+          </span>
+        )}
       </div>
 
       <StatusRibbon trend={unconfigured ? EMPTY_HISTORY : trend} fields={fields} label={isp.isp} />
@@ -394,7 +410,12 @@ export const CardNetwork = memo(function CardNetwork({
   const lossOnly = !fields.latency && fields.packetLoss;
 
   // Overall waveform tone reflects worst of enabled latency/loss severities
+  const allUnresponsive =
+    combined.length > 0 &&
+    combined.some((b) => b.state === "unresponsive") &&
+    !combined.some((b) => b.state === "measured");
   const waveTone: Tone = (() => {
+    if (allUnresponsive) return "bad";
     if (lossOnly) {
       if (lossTone === "bad") return "bad";
       if (lossTone === "warn" || lossTone === "mild") return "warn";

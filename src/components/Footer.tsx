@@ -1,5 +1,6 @@
 import { memo } from "react";
 import type { RouteValue, ThemeConfig } from "../dstatus-theme";
+import { SdkIcon } from "./SdkIcon";
 
 interface FooterProps {
   config: ThemeConfig;
@@ -43,8 +44,10 @@ export const Footer = memo(function Footer({ config, route }: FooterProps) {
                 href={link.url}
                 target={link.newWindow ? "_blank" : undefined}
                 rel={link.newWindow ? "noopener noreferrer" : undefined}
+                className="aura-footer-link"
               >
-                {link.text}
+                {link.icon && <SdkIcon name={link.icon} size={12} />}
+                <span>{link.text}</span>
               </a>
             ))}
           {!isStandalone && config.footer.showGithub && config.footer.githubUrl && (

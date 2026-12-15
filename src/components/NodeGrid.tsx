@@ -1,5 +1,5 @@
-import { ArrowDown, RotateCcw } from "lucide-react";
-import { memo, useRef, type CSSProperties, type MouseEvent, type PointerEvent } from "react";
+import { ArrowDown, Pin, RotateCcw } from "lucide-react";
+import { memo, useRef, type CSSProperties, type FocusEvent, type MouseEvent, type PointerEvent } from "react";
 import type {
   HomeNetworkMode,
   NetworkView,
@@ -14,6 +14,7 @@ import { formatNodeHealthReason, visibleNodeHealthReasons } from "../utils/nodeH
 import { useScrollReveal } from "../utils/scrollReveal";
 import { CardNetwork } from "./CardNetwork";
 import { RegionFlag } from "./RegionFlag";
+import { SdkIcon } from "./SdkIcon";
 import { MetricValue, SmoothBar, SmoothMeter, type FluidTone } from "./SmoothTelemetry";
 
 function toFluidTone(
@@ -35,6 +36,8 @@ interface NodeGridProps {
   onResetFilters?: () => void;
   sortBy: SortKey;
   sortDir: "asc" | "desc";
+  pinnedSet: Set<string>;
+  onTogglePin: (sid: string) => void;
   onSortColumn: (by: SortKey) => void;
   onOpenNode: (sid: string) => void;
 }
@@ -61,6 +64,11 @@ function getVisibleTags(node: NodeView, tagsVisible: boolean) {
 
 function openNodeFromClick(event: MouseEvent<HTMLElement>, sid: string, onOpenNode: (sid: string) => void) {
   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const sel = window.getSelection();
+  if (sel && sel.type === "Range" && sel.toString().length > 0) {
+    event.preventDefault();
+    return;
+  }
   event.preventDefault();
   onOpenNode(sid);
 }
@@ -120,6 +128,8 @@ const NodeCard = memo(function NodeCard({
   fields,
   tagsVisible,
   reserveTagRow,
+  isPinned,
+  onTogglePin,
   onOpenNode,
 }: {
   node: NodeView;
@@ -130,6 +140,8 @@ const NodeCard = memo(function NodeCard({
   fields: ThemeConfig["home"]["fields"];
   tagsVisible: boolean;
   reserveTagRow: boolean;
+  isPinned: boolean;
+  onTogglePin: (sid: string) => void;
   onOpenNode: (sid: string) => void;
 }) {
   const ds = getDs();
@@ -180,7 +192,7 @@ const NodeCard = memo(function NodeCard({
 
   return (
     <article
-      className={`aura-card ${node.online ? "" : "is-offline"}`}
+      className={`aura-card ${node.online ? "" : "is-offline"} ${isPinned ? "is-pinned" : ""}`}
       data-node-sid={node.sid}
       style={{ "--card-i": Math.min(index, 11) } as CSSProperties}
       onPointerMove={handleCardPointerMove}
@@ -200,11 +212,27 @@ const NodeCard = memo(function NodeCard({
           <div className="aura-card-meta">
             <NodeHealthLabel node={node} net={net} fields={fields} showNetwork={showNetwork} />
             {groupName && <span className="aura-card-group" title={groupName}>{groupName}</span>}
+            {node.protocol && (
+              <span className="aura-card-proto">{fm.protocol(node.protocol).text}</span>
+            )}
           </div>
         </div>
 
         <div className="aura-card-head-right">
           {!node.online && <span className="aura-card-off-tag">OFFLINE</span>}
+          <button
+            type="button"
+            className={`aura-pin-btn ${isPinned ? "is-pinned" : ""}`}
+            aria-pressed={isPinned}
+            aria-label={isPinned ? `取消置顶 ${node.name}` : `置顶 ${node.name}`}
+            title={isPinned ? "取消本机置顶" : "本机置顶该节点"}
+            onClick={(event) => {
+              event.stopPropagation();
+              onTogglePin(node.sid);
+            }}
+          >
+            <Pin size={11} />
+          </button>
           <span
             className={`cw-signal-orb ${node.online ? "" : "is-off"}`}
             title={healthHint}
@@ -253,7 +281,8 @@ const NodeCard = memo(function NodeCard({
                 key={`${t.name}-${idx}`}
                 className={`aura-card-tag ${t.kind === "purchase" ? "is-gold" : ""}`}
               >
-                {t.name}
+                {t.icon && <SdkIcon name={t.icon} size={10} />}
+                <span>{t.name}</span>
               </span>
             ))
           ) : (
@@ -308,6 +337,8 @@ export const NodeGrid = memo(function NodeGrid({
   onResetFilters,
   sortBy,
   sortDir,
+  pinnedSet,
+  onTogglePin,
   onSortColumn,
   onOpenNode,
 }: NodeGridProps) {
@@ -370,8 +401,24 @@ export const NodeGrid = memo(function NodeGrid({
   };
 
   if (viewMode === "list") {
+    const revealFocusedCell = (event: FocusEvent<HTMLDivElement>) => {
+      const container = event.currentTarget;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (!target || target.closest(".aura-col-sticky")) return;
+      const sticky = container.querySelector<HTMLElement>(".aura-col-sticky");
+      const stickyRight = sticky ? sticky.getBoundingClientRect().right : container.getBoundingClientRect().left;
+      const rect = target.getBoundingClientRect();
+      const box = container.getBoundingClientRect();
+      const pad = 8;
+      if (rect.left < stickyRight + pad) {
+        container.scrollLeft = Math.max(0, container.scrollLeft - (stickyRight + pad - rect.left));
+      } else if (rect.right > box.right - pad) {
+        container.scrollLeft += rect.right - (box.right - pad);
+      }
+    };
+
     return (
-      <div className="aura-table-wrap">
+      <div className="aura-table-wrap" onFocusCapture={revealFocusedCell}>
         <table className="aura-table">
           <thead>
             <tr>
@@ -383,15 +430,15 @@ export const NodeGrid = memo(function NodeGrid({
               {renderSortTh("↓ 下行", "inSpeed")}
               {renderSortTh("↑ 上行", "outSpeed")}
               {showNetwork && fields.latency &&
-                renderSortTh(netMode === "isp" ? "三网延迟 (电/联/移)" : "综合延迟", "latency")}
+                renderSortTh(netMode === "isp" ? "综合 / 三网延迟" : "综合延迟", "latency")}
               {showNetwork && fields.packetLoss &&
-                renderSortTh(netMode === "isp" ? "三网丢包 (电/联/移)" : "综合丢包", "loss")}
-              {renderSortTh("周期流量", "remainingTraffic")}
+                renderSortTh(netMode === "isp" ? "综合 / 三网丢包" : "综合丢包", "loss")}
+              {renderSortTh("周期剩余", "remainingTraffic")}
               {fields.uptime && renderSortTh("在线时长", "uptime")}
             </tr>
           </thead>
           <tbody ref={tbodyRef}>
-            {nodes.map((node) => {
+            {nodes.map((node, rowIdx) => {
               const net = networkMap[node.sid];
               const cpu = node.cpu.usage;
               const mem = node.memory?.usage ?? null;
@@ -401,11 +448,25 @@ export const NodeGrid = memo(function NodeGrid({
                 <tr
                   key={node.sid}
                   data-node-sid={node.sid}
+                  style={{ "--row-i": Math.min(rowIdx, 12) } as CSSProperties}
                   className="cw-signal-row"
                   onClick={(event) => openNodeFromClick(event, node.sid, onOpenNode)}
                 >
                   <td className="aura-col-sticky">
                     <div className="aura-td-node">
+                      <button
+                        type="button"
+                        className={`aura-pin-btn is-sm ${pinnedSet.has(node.sid) ? "is-pinned" : ""}`}
+                        aria-pressed={pinnedSet.has(node.sid)}
+                        aria-label={pinnedSet.has(node.sid) ? `取消置顶 ${node.name}` : `置顶 ${node.name}`}
+                        title={pinnedSet.has(node.sid) ? "取消本机置顶" : "本机置顶该节点"}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onTogglePin(node.sid);
+                        }}
+                      >
+                        <Pin size={10} />
+                      </button>
                       <span className={`cw-signal-orb is-sm ${node.online ? "" : "is-off"}`}>
                         <span className="cw-signal-core" />
                       </span>
@@ -470,23 +531,40 @@ export const NodeGrid = memo(function NodeGrid({
                   {showNetwork && fields.latency && (
                     <td className="aura-td-mono">
                       <span key={netMode} className="cw-foot-swap" style={{ display: "inline-block" }}>
-                        {netMode === "isp" && net?.isps?.length ? (
-                          net.isps.map((isp, idx) => (
-                            <span key={isp.code}>
-                              {idx > 0 && <span className="tone-muted"> / </span>}
+                        {netMode === "isp" && net?.isps?.some((isp) => isp.latencyMs != null) ? (
+                          <div className="aura-tbl-isp-stack">
+                            <div className="aura-tbl-isp-agg">
                               <MetricValue
-                                value={isp.latencyMs}
+                                value={net?.latencyMs}
                                 format={(v) => fm.latency(Math.max(0, v)).text}
-                                className={`tone-${pingTone(isp.latencyMs, isp.latencySeverity)}`}
+                                className={`tone-${pingTone(net?.latencyMs, net?.latencySeverity)}`}
                               />
-                            </span>
-                          ))
+                              <span className="aura-tbl-fallback-tag">综合</span>
+                            </div>
+                            <div className="aura-tbl-isp-sub">
+                              {net.isps.map((isp, idx) => (
+                                <span key={isp.code} title={isp.isp}>
+                                  {idx > 0 && <span className="tone-muted"> / </span>}
+                                  <MetricValue
+                                    value={isp.latencyMs}
+                                    format={(v) => fm.latency(Math.max(0, v)).text}
+                                    className={`tone-${pingTone(isp.latencyMs, isp.latencySeverity)}`}
+                                  />
+                                </span>
+                              ))}
+                            </div>
+                          </div>
                         ) : (
-                          <MetricValue
-                            value={net?.latencyMs}
-                            format={(v) => fm.latency(Math.max(0, v)).text}
-                            className={`tone-${pingTone(net?.latencyMs, net?.latencySeverity)}`}
-                          />
+                          <span className="aura-tbl-fallback-net">
+                            <MetricValue
+                              value={net?.latencyMs}
+                              format={(v) => fm.latency(Math.max(0, v)).text}
+                              className={`tone-${pingTone(net?.latencyMs, net?.latencySeverity)}`}
+                            />
+                            {netMode === "isp" && net?.latencyMs != null && (
+                              <span className="aura-tbl-fallback-tag">综合</span>
+                            )}
+                          </span>
                         )}
                       </span>
                     </td>
@@ -495,24 +573,67 @@ export const NodeGrid = memo(function NodeGrid({
                   {showNetwork && fields.packetLoss && (
                     <td className="aura-td-mono">
                       <span key={netMode} className="cw-foot-swap" style={{ display: "inline-block" }}>
-                        {netMode === "isp" && net?.isps?.length ? net.isps.map((isp, index) => (
-                          <span key={isp.code} title={isp.isp}>
-                            {index > 0 && <span className="tone-muted"> / </span>}
-                            <LossValue reading={isp} />
+                        {netMode === "isp" && net?.isps?.some((isp) => isp.lossPct != null) ? (
+                          <div className="aura-tbl-isp-stack">
+                            <div className="aura-tbl-isp-agg">
+                              <LossValue reading={net} />
+                              <span className="aura-tbl-fallback-tag">综合</span>
+                            </div>
+                            <div className="aura-tbl-isp-sub">
+                              {net.isps.map((isp, index) => (
+                                <span key={isp.code} title={isp.isp}>
+                                  {index > 0 && <span className="tone-muted"> / </span>}
+                                  <LossValue reading={isp} />
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="aura-tbl-fallback-net">
+                            <LossValue reading={net} />
+                            {netMode === "isp" && net?.lossPct != null && (
+                              <span className="aura-tbl-fallback-tag">综合</span>
+                            )}
                           </span>
-                        )) : <LossValue reading={net} />}
+                        )}
                       </span>
                     </td>
                   )}
 
                   <td className="aura-td-mono tone-muted">
-                    <MetricValue
-                      value={node.traffic.used}
-                      format={(v) => fm.bytes(Math.max(0, v), node.traffic.unitBase).text}
-                    />
-                    {node.traffic.limit != null && !node.traffic.unlimited
-                      ? ` / ${fm.bytes(node.traffic.limit, node.traffic.unitBase).text}`
-                      : ""}
+                    {node.traffic.unlimited ? (
+                      <span>
+                        <span className="tone-good">不限量</span>
+                        {node.traffic.used != null && (
+                          <span className="aura-tbl-traffic-sub">
+                            {" "}· 已用 {fm.bytes(Math.max(0, node.traffic.used), node.traffic.unitBase).text}
+                          </span>
+                        )}
+                      </span>
+                    ) : node.traffic.limit != null && node.traffic.usage != null ? (
+                      <span className="aura-tbl-traffic-cell">
+                        <span className={`aura-tbl-rem-pct tone-${loadTone(node.traffic.usage, node.traffic.severity)}`}>
+                          剩 {Math.max(0, Math.round(100 - node.traffic.usage))}%
+                        </span>
+                        <span className="aura-tbl-traffic-sub">
+                          <MetricValue
+                            value={node.traffic.used}
+                            format={(v) => fm.bytes(Math.max(0, v), node.traffic.unitBase).text}
+                          />
+                          {` / ${fm.bytes(node.traffic.limit, node.traffic.unitBase).text}`}
+                        </span>
+                      </span>
+                    ) : (
+                      <>
+                        <MetricValue
+                          value={node.traffic.used}
+                          format={(v) => fm.bytes(Math.max(0, v), node.traffic.unitBase).text}
+                        />
+                        {node.traffic.limit != null
+                          ? ` / ${fm.bytes(node.traffic.limit, node.traffic.unitBase).text}`
+                          : ""}
+                      </>
+                    )}
                   </td>
 
                   {fields.uptime && (
@@ -546,6 +667,8 @@ export const NodeGrid = memo(function NodeGrid({
           fields={fields}
           tagsVisible={tagsVisible}
           reserveTagRow={anyHasTags}
+          isPinned={pinnedSet.has(node.sid)}
+          onTogglePin={onTogglePin}
           onOpenNode={onOpenNode}
         />
       ))}

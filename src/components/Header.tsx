@@ -5,6 +5,7 @@ import { getDs, useResource, useStore } from "../sdk";
 import { usePopupPosition } from "../utils/popupPosition";
 import { computeClusterHealth } from "../utils/metrics";
 import { ResourceNotice } from "./ResourceNotice";
+import { SdkIcon } from "./SdkIcon";
 import { MetricValue } from "./SmoothTelemetry";
 
 interface HeaderProps {
@@ -85,6 +86,7 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
   onOpenNode: (sid: string) => void;
 }) {
   const ds = getDs();
+  const route = useStore(ds.router.route);
   const conn = useStore(ds.connection);
   const overviewRes = useResource(ds.overview);
   const assetRes = useResource(ds.assetPreview);
@@ -99,6 +101,14 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
   const assetPopoverRef = useRef<HTMLDivElement | null>(null);
   const healthPanel = usePopupPosition(healthOpen && healthMounted, 10);
   const assetPanel = usePopupPosition(assetOpen && assetMounted, 10);
+
+  // Close floating header popovers immediately on route transitions (including browser back/forward & keyboard nav).
+  useEffect(() => {
+    setHealthOpen(false);
+    setHealthMounted(false);
+    setAssetOpen(false);
+    setAssetMounted(false);
+  }, [route.page, route.url]);
 
   useEffect(() => {
     if (healthOpen) {
@@ -139,24 +149,57 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
         setAssetOpen(false);
       }
     };
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (healthOpen && popoverRef.current && !popoverRef.current.contains(target)) {
+        setHealthOpen(false);
+        setHealthMounted(false);
+      }
+      if (assetOpen && assetPopoverRef.current && !assetPopoverRef.current.contains(target)) {
+        setAssetOpen(false);
+        setAssetMounted(false);
+      }
+    };
     document.addEventListener("mousedown", onDocDown);
     document.addEventListener("keydown", onKey);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
       document.removeEventListener("mousedown", onDocDown);
       document.removeEventListener("keydown", onKey);
+      document.removeEventListener("focusin", onFocusIn);
     };
   }, [healthOpen, assetOpen, healthPanel, assetPanel]);
 
   const health = computeClusterHealth(overview);
   const connInfo = connectionMeta(conn.state);
   const valueDisplayMode = useStore(ds.preferences.assetDisplay);
+  const syncedAssetPrefRef = useRef(false);
+
+  // Fallback persistence when host SDK does not persist preferences.assetDisplay across reloads.
+  useEffect(() => {
+    if (syncedAssetPrefRef.current) return;
+    syncedAssetPrefRef.current = true;
+    const saved = ds.storage.get<"remaining" | "created" | null>("assetDisplayFallback", null);
+    if ((saved === "remaining" || saved === "created") && saved !== ds.preferences.assetDisplay.get()) {
+      ds.preferences.assetDisplay.set(saved);
+    }
+  }, [ds]);
+
+  const setAssetDisplayMode = (mode: "remaining" | "created") => {
+    ds.storage.set("assetDisplayFallback", mode);
+    ds.preferences.assetDisplay.set(mode);
+  };
+
   const primaryAssetVal =
     valueDisplayMode === "created" ? assetPreview?.created : assetPreview?.remaining;
+  const hasAnyAssetVal =
+    assetPreview?.remaining != null || assetPreview?.created != null;
   const showAsset =
     config.home.assetPreview.visible &&
     assetPreview &&
     assetPreview.readState === "ok" &&
-    primaryAssetVal != null;
+    hasAnyAssetVal;
 
   if (!overview && !(showAsset && assetPreview)) return null;
 
@@ -331,26 +374,44 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
 
               <ResourceNotice resource={assetRes} />
               <div className="aura-popover-metrics">
-                <div className="aura-popover-metric">
-                  <div className="aura-popover-k">剩余价值</div>
+                <button
+                  type="button"
+                  className={`aura-popover-metric is-selectable ${valueDisplayMode !== "created" ? "is-selected" : ""} ${assetPreview.remaining == null ? "is-empty" : ""}`}
+                  aria-pressed={valueDisplayMode !== "created"}
+                  onClick={() => setAssetDisplayMode("remaining")}
+                  title={assetPreview.remaining == null ? "剩余价值暂无数据" : "切换顶栏显示剩余价值"}
+                >
+                  <div className="aura-popover-k">
+                    <span>剩余价值</span>
+                    {valueDisplayMode !== "created" && <span className="aura-popover-active-dot" aria-hidden="true" />}
+                  </div>
                   <div
-                    className={`aura-popover-v ${valueDisplayMode !== "created" ? "tone-gold" : ""}`}
+                    className={`aura-popover-v ${valueDisplayMode !== "created" && assetPreview.remaining != null ? "tone-gold" : assetPreview.remaining == null ? "tone-muted" : ""}`}
                   >
                     <span key={hideCash ? "m1" : "o1"} className="cw-val-flip">
                       {hideCash ? "••••" : fmtMoney(assetPreview.remaining)}
                     </span>
                   </div>
-                </div>
-                <div className="aura-popover-metric">
-                  <div className="aura-popover-k">已创造价值</div>
+                </button>
+                <button
+                  type="button"
+                  className={`aura-popover-metric is-selectable ${valueDisplayMode === "created" ? "is-selected" : ""} ${assetPreview.created == null ? "is-empty" : ""}`}
+                  aria-pressed={valueDisplayMode === "created"}
+                  onClick={() => setAssetDisplayMode("created")}
+                  title={assetPreview.created == null ? "已创造价值暂无数据" : "切换顶栏显示已创造价值"}
+                >
+                  <div className="aura-popover-k">
+                    <span>已创造价值</span>
+                    {valueDisplayMode === "created" && <span className="aura-popover-active-dot" aria-hidden="true" />}
+                  </div>
                   <div
-                    className={`aura-popover-v ${valueDisplayMode === "created" ? "tone-gold" : ""}`}
+                    className={`aura-popover-v ${valueDisplayMode === "created" && assetPreview.created != null ? "tone-gold" : assetPreview.created == null ? "tone-muted" : ""}`}
                   >
                     <span key={hideCash ? "m2" : "o2"} className="cw-val-flip">
                       {hideCash ? "••••" : fmtMoney(assetPreview.created)}
                     </span>
                   </div>
-                </div>
+                </button>
                 <div className="aura-popover-metric">
                   <div className="aura-popover-k">月均成本 (30d)</div>
                   <div className="aura-popover-v">
@@ -366,6 +427,23 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
                   </div>
                 </div>
               </div>
+
+              {(assetPreview.renewal.total > 0 || assetPreview.missingRateNodeCount > 0) && (
+                <div className="aura-popover-footnote">
+                  {assetPreview.renewal.total > 0 && (
+                    <span className={assetPreview.renewal.expired > 0 ? "tone-bad" : "tone-warn"}>
+                      待续费 {assetPreview.renewal.total} 台
+                      {assetPreview.renewal.expired > 0 ? `（已过期 ${assetPreview.renewal.expired}）` : ""}
+                      {assetPreview.renewal.dueSoon > 0 ? `（3日内 ${assetPreview.renewal.dueSoon}）` : ""}
+                    </span>
+                  )}
+                  {assetPreview.missingRateNodeCount > 0 && (
+                    <span className="tone-muted">
+                      {assetPreview.missingRateNodeCount} 台缺汇率未计入
+                    </span>
+                  )}
+                </div>
+              )}
 
               {expiringSoon.length > 0 && (
                 <div className="aura-popover-list">
@@ -415,8 +493,21 @@ export const Header = memo(function Header({
   const [unavailableLogo, setUnavailableLogo] = useState<string | null>(null);
   const showSiteLogo = siteLogoUrl && siteLogoUrl !== unavailableLogo;
   const headerRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const navThumbRef = useRef<HTMLSpanElement | null>(null);
+  const navThumbBoxRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  const navThumbAnimRef = useRef<Animation | null>(null);
   const progressRef = useRef<HTMLSpanElement | null>(null);
   const pendingNav = useRef<string | null>(null);
+  const activeNavKey =
+    route.page === "home" || route.page === "node"
+      ? "home"
+      : route.page === "network-quality"
+        ? "network-quality"
+        : route.page === "service-status"
+          ? "service-status"
+          : route.url;
+  const prevNavKeyRef = useRef<string>(activeNavKey);
 
   // Let the host finish its current snapshot; only the last link tapped in the meantime is needed.
   function navigateHeader(href: string) {
@@ -492,6 +583,124 @@ export const Header = memo(function Header({
       window.removeEventListener("resize", scheduleSync);
     };
   }, [route.page, route.layout, route.params.sid, route.params.key, config.navigation.scroll]);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const syncActiveNav = () => {
+      if (nav.scrollWidth <= nav.clientWidth) return;
+      const active = nav.querySelector<HTMLElement>(".aura-nav-link.is-active");
+      if (!active) return;
+      const left = active.offsetLeft - nav.scrollLeft;
+      const right = left + active.offsetWidth;
+      if (left < 0) {
+        nav.scrollLeft = Math.max(0, active.offsetLeft - 8);
+      } else if (right > nav.clientWidth) {
+        nav.scrollLeft = active.offsetLeft + active.offsetWidth - nav.clientWidth + 8;
+      }
+    };
+    syncActiveNav();
+    const ro = new ResizeObserver(syncActiveNav);
+    ro.observe(nav);
+    window.addEventListener("resize", syncActiveNav);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", syncActiveNav);
+    };
+  }, [route.page, route.url, config.navigation.items]);
+
+  // Gliding soft-gold pill indicator across primary nav tabs (local offset coords, immune to scroll & VT).
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const thumb = navThumbRef.current;
+    if (!nav || !thumb) return;
+
+    type Box = { x: number; y: number; w: number; h: number };
+    const applyBox = (b: Box) => {
+      thumb.style.transform = `translate3d(${b.x}px, ${b.y}px, 0)`;
+      thumb.style.width = `${b.w}px`;
+      thumb.style.height = `${b.h}px`;
+      thumb.style.opacity = "1";
+    };
+    const measureActive = (): Box | null => {
+      const el = nav.querySelector<HTMLElement>(".aura-nav-link.is-active");
+      if (!el) return null;
+      return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+    };
+    const place = (glide: boolean) => {
+      const next = measureActive();
+      if (!next) {
+        navThumbAnimRef.current?.cancel();
+        navThumbAnimRef.current = null;
+        navThumbBoxRef.current = null;
+        thumb.style.opacity = "0";
+        return;
+      }
+      const prev = navThumbBoxRef.current;
+      if (prev && prev.x === next.x && prev.y === next.y && prev.w === next.w && prev.h === next.h) return;
+
+      let from = prev;
+      const running = navThumbAnimRef.current;
+      if (running) {
+        const style = getComputedStyle(thumb);
+        const matrix = new DOMMatrixReadOnly(style.transform);
+        const curScaleX = matrix.a || 1;
+        from = {
+          x: matrix.m41,
+          y: matrix.m42,
+          w: parseFloat(style.width) * curScaleX,
+          h: parseFloat(style.height),
+        };
+        running.cancel();
+        navThumbAnimRef.current = null;
+      }
+      applyBox(next);
+      navThumbBoxRef.current = next;
+      if (!from || (!glide && !running) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      // Pure GPU compositor animation (transform-only: zero layout/paint, zero backdrop-filter stall!)
+      const scaleX = next.w > 0 ? from.w / next.w : 1;
+      const anim = thumb.animate(
+        [
+          { transform: `translate3d(${from.x}px, ${from.y}px, 0) scaleX(${scaleX})` },
+          { transform: `translate3d(${next.x}px, ${next.y}px, 0) scaleX(1)` },
+        ],
+        {
+          duration: 320,
+          easing: "cubic-bezier(0.22, 1.12, 0.36, 1)",
+        },
+      );
+      navThumbAnimRef.current = anim;
+      anim.onfinish = () => {
+        if (navThumbAnimRef.current !== anim) return;
+        navThumbAnimRef.current = null;
+        place(false);
+      };
+    };
+
+    place(prevNavKeyRef.current !== activeNavKey);
+    prevNavKeyRef.current = activeNavKey;
+    const syncStatic = () => place(false);
+    const ro = new ResizeObserver(syncStatic);
+    ro.observe(nav);
+    for (const child of Array.from(nav.children)) {
+      if (child !== thumb) ro.observe(child);
+    }
+    let alive = true;
+    document.fonts?.ready.then(() => {
+      if (alive) syncStatic();
+    });
+    return () => {
+      alive = false;
+      ro.disconnect();
+    };
+  }, [activeNavKey, route.layout, config.navigation.items]);
+
+  useEffect(() => {
+    return () => {
+      navThumbAnimRef.current?.cancel();
+      navThumbAnimRef.current = null;
+    };
+  }, []);
 
   const isStandalone = route.layout === "standalone";
 
@@ -616,7 +825,8 @@ export const Header = memo(function Header({
             <span>{config.site.name}</span>
           </a>
 
-          <nav className="aura-nav" aria-label="主导航">
+          <nav ref={navRef} className="aura-nav" aria-label="主导航">
+            <span ref={navThumbRef} className="aura-nav-thumb" aria-hidden="true" />
             {navItems.map((item) => {
               const active = isNavActive(item.href);
               return (
@@ -641,7 +851,8 @@ export const Header = memo(function Header({
                     }
                   }}
                 >
-                  {item.label}
+                  {!item.themeRoute && item.icon && <SdkIcon name={item.icon} size={13} />}
+                  <span>{item.label}</span>
                 </a>
               );
             })}

@@ -64,11 +64,16 @@ export const HomeHealth = memo(function HomeHealth({ overview, config, networkMa
       if (panel.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
       setOpen(false);
     };
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target instanceof Node && !wrap.current?.contains(event.target)) setOpen(false);
+    };
     document.addEventListener("pointerdown", onOutside);
     document.addEventListener("keydown", onEscape);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
       document.removeEventListener("pointerdown", onOutside);
       document.removeEventListener("keydown", onEscape);
+      document.removeEventListener("focusin", onFocusIn);
     };
   }, [open, panel]);
 

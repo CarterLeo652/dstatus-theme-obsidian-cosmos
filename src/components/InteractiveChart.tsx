@@ -37,6 +37,10 @@ interface InteractiveChartProps {
   compact?: boolean;
   /** Y-axis power scale exponent (< 1 compresses large spikes so low-end fluctuations stay visible). */
   yExponent?: number;
+  /** Position points proportionally by timestamps instead of uniform index spacing. */
+  timeScale?: boolean;
+  /** Optional horizontal reference lines (e.g. P95 / P99 thresholds). */
+  referenceLines?: { value: number; label: string; color: string }[];
 }
 
 interface NormalizedSeries extends ChartSeriesItem {
@@ -190,6 +194,8 @@ export const InteractiveChart = memo(function InteractiveChart({
   peakLabel = "PEAK",
   compact = false,
   yExponent = 1,
+  timeScale = false,
+  referenceLines,
 }: InteractiveChartProps) {
   const uid = useId().replace(/:/g, "");
 
@@ -260,7 +266,18 @@ export const InteractiveChart = memo(function InteractiveChart({
     drawingLayers.sort((a, b) => paletteRank(a.line.color) - paletteRank(b.line.color));
   }
 
-  const pointer = useChartPointer(pointCount, "point", JSON.stringify([selectionKey, selectedSeriesIds]));
+  const xFractions = useMemo(() => {
+    if (!timeScale || !timestamps || timestamps.length !== pointCount || pointCount < 2) return undefined;
+    const first = timestamps[0];
+    const last = timestamps[timestamps.length - 1];
+    if (!Number.isFinite(first) || !Number.isFinite(last) || last <= first) return undefined;
+    const span = last - first;
+    return timestamps.map((t) => Math.max(0, Math.min(1, (t - first) / span)));
+  }, [timeScale, timestamps, pointCount]);
+  const xFractionsRef = useRef<number[] | undefined>(xFractions);
+  xFractionsRef.current = xFractions;
+
+  const pointer = useChartPointer(pointCount, "point", JSON.stringify([selectionKey, selectedSeriesIds]), xFractions);
   const hoverIdx = pointer.selected;
   const hoverIndex = useRef(hoverIdx);
   hoverIndex.current = hoverIdx;
@@ -368,6 +385,7 @@ export const InteractiveChart = memo(function InteractiveChart({
                   min: 0,
                   max: curY,
                   yExponent: curExp,
+                  xFractions: xFractionsRef.current,
                 });
               }
             }
@@ -406,6 +424,7 @@ export const InteractiveChart = memo(function InteractiveChart({
               min: 0,
               max: 1,
               yExponent: 1,
+              xFractions: xFractionsRef.current,
             });
           }
         } else {
@@ -594,11 +613,64 @@ export const InteractiveChart = memo(function InteractiveChart({
     };
   }, []);
 
-  const hoverPct = hoverIdx != null ? (hoverIdx / Math.max(1, pointCount - 1)) * 100 : null;
+  const tipRef = useRef<HTMLDivElement | null>(null);
+  const [tipShiftY, setTipShiftY] = useState(0);
+  const [tipHidden, setTipHidden] = useState(false);
+
+  const hoverPct =
+    hoverIdx != null
+      ? xFractions && xFractions[hoverIdx] != null
+        ? xFractions[hoverIdx] * 100
+        : (hoverIdx / Math.max(1, pointCount - 1)) * 100
+      : null;
   const hoverTime =
     hoverIdx != null && timestamps && timestamps[hoverIdx] != null
       ? getDs().format.dateTime(timestamps[hoverIdx] / 1000, "datetime").text
       : "";
+
+  // Keep chart tooltip inside the visible viewport vertically, and hide it if the chart itself scrolled off-screen.
+  useLayoutEffect(() => {
+    if (hoverIdx == null) {
+      setTipShiftY(0);
+      setTipHidden(false);
+      return;
+    }
+    const clampY = () => {
+      const tip = tipRef.current;
+      const plot = pointer.ref.current;
+      if (!tip || !plot) return;
+      const plotRect = plot.getBoundingClientRect();
+      const headerEdge = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--aura-header-edge")) || 60;
+      const visTop = Math.max(plotRect.top, headerEdge + 4);
+      const visBottom = Math.min(plotRect.bottom, window.innerHeight - 6);
+      if (visBottom - visTop < 18) {
+        setTipHidden(true);
+        return;
+      }
+      setTipHidden(false);
+      tip.style.setProperty("--chart-tip-y", "0px");
+      const rect = tip.getBoundingClientRect();
+      const minTop = headerEdge + 8;
+      const maxBottom = window.innerHeight - 10;
+      let dy = 0;
+      if (rect.bottom > maxBottom) {
+        dy = maxBottom - rect.bottom;
+        if (rect.top + dy < minTop) dy = minTop - rect.top;
+      } else if (rect.top < minTop) {
+        dy = minTop - rect.top;
+      }
+      const rounded = Math.round(dy);
+      tip.style.setProperty("--chart-tip-y", `${rounded}px`);
+      setTipShiftY(rounded);
+    };
+    clampY();
+    window.addEventListener("scroll", clampY, { passive: true });
+    window.addEventListener("resize", clampY, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", clampY);
+      window.removeEventListener("resize", clampY);
+    };
+  }, [hoverIdx, norm.length, pointer.ref]);
 
   if (truePeak === null && emptyState != null) return emptyState;
 
@@ -622,6 +694,7 @@ export const InteractiveChart = memo(function InteractiveChart({
       <div
         ref={pointer.ref}
         className="chart-plot-interactive"
+        data-chart-hover-guard="true"
         role="group"
         aria-label="历史曲线，可用左右方向键读取采样"
         {...pointer.handlers}
@@ -687,6 +760,24 @@ export const InteractiveChart = memo(function InteractiveChart({
               strokeWidth="0.85"
               vectorEffect="non-scaling-stroke"
             />
+            {referenceLines?.map((ref) => {
+              if (!Number.isFinite(ref.value) || ref.value <= 0 || ref.value > yMax) return null;
+              const ry = viewHeight - padBottom - normalizeY(ref.value, 0, yMax, yExponent) * plotHeight;
+              return (
+                <line
+                  key={ref.label}
+                  x1="0"
+                  y1={ry}
+                  x2={viewWidth}
+                  y2={ry}
+                  stroke={ref.color}
+                  strokeOpacity="0.46"
+                  strokeWidth="1"
+                  strokeDasharray="4 4"
+                  vectorEffect="non-scaling-stroke"
+                />
+              );
+            })}
 
           </svg>
           <g ref={plotRef} className={revealOnMount && truePeak !== null ? "chart-reveal" : undefined}>
@@ -743,11 +834,32 @@ export const InteractiveChart = memo(function InteractiveChart({
           </g>
         </svg>
 
+        {referenceLines && referenceLines.length > 0 && (
+          <div className="chart-ref-labels" aria-hidden="true">
+            {referenceLines.map((ref) => {
+              if (!Number.isFinite(ref.value) || ref.value <= 0 || ref.value > yMax) return null;
+              const ry = viewHeight - padBottom - normalizeY(ref.value, 0, yMax, yExponent) * plotHeight;
+              const topPct = Math.max(8, Math.min(90, (ry / viewHeight) * 100));
+              return (
+                <span
+                  key={ref.label}
+                  className="chart-ref-tag"
+                  style={{ top: `${topPct.toFixed(1)}%`, color: ref.color }}
+                >
+                  {ref.label}
+                </span>
+              );
+            })}
+          </div>
+        )}
+
         {hoverIdx != null && hoverPct != null && (
           <div
+            ref={tipRef}
             role="status"
-            className={`chart-tooltip ${hoverPct > 68 ? "is-left" : ""}`}
-            style={{ "--chart-point": `${hoverPct}cqi` } as CSSProperties}
+            className={`chart-tooltip ${hoverPct > 68 ? "is-left" : ""} ${tipHidden ? "is-offscreen" : ""}`}
+            aria-hidden={tipHidden || undefined}
+            style={{ "--chart-point": `${hoverPct}cqi`, "--chart-tip-y": `${tipShiftY}px` } as CSSProperties}
           >
             {hoverTime && <div className="chart-tip-time">{hoverTime}</div>}
             {norm.map((c) => (

@@ -296,7 +296,14 @@ export const StarMapGlobe = memo(function StarMapGlobe({
   hoveredRef.current = hoveredRegion;
 
   const localHoverKeyRef = useRef<string>("");
-  const pressRef = useRef<{ id: number; x: number; y: number; key?: string } | null>(null);
+  const pressRef = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    key?: string;
+    touch: boolean;
+    axis: "pending" | "spin";
+  } | null>(null);
 
   const rotRef = useRef({
     lon: 118,
@@ -1157,17 +1164,27 @@ export const StarMapGlobe = memo(function StarMapGlobe({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!e.isPrimary || e.button !== 0) return;
+    const isTouch = e.pointerType === "touch";
     onInteractionStart();
     const pin = hitTestPin(e.clientX, e.clientY);
-    pressRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, key: pin?.key };
+    pressRef.current = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      key: pin?.key,
+      touch: isTouch,
+      axis: isTouch ? "pending" : "spin",
+    };
     const rot = rotRef.current;
-    rot.dragging = true;
+    rot.dragging = !isTouch;
     rot.moved = false;
     rot.lastX = e.clientX;
     rot.lastY = e.clientY;
     rot.velLon = 0;
     rot.velLat = 0;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if (!isTouch) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -1175,15 +1192,36 @@ export const StarMapGlobe = memo(function StarMapGlobe({
     const rot = rotRef.current;
     const press = pressRef.current;
     if (press && press.id === e.pointerId) {
-      if (!rot.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6) return;
+      const totalDx = e.clientX - press.x;
+      const totalDy = e.clientY - press.y;
+      if (!rot.moved && Math.hypot(totalDx, totalDy) < 6) return;
+      if (press.touch && press.axis === "pending") {
+        // Yield vertical drags to page scroll; only capture explicit horizontal swipes to spin the globe.
+        if (Math.abs(totalDy) >= Math.abs(totalDx) * 0.9) {
+          pressRef.current = null;
+          rot.dragging = false;
+          return;
+        }
+        press.axis = "spin";
+        rot.dragging = true;
+        rot.lastX = e.clientX;
+        rot.lastY = e.clientY;
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore if browser already committed the touch to scrolling
+        }
+      }
       rot.moved = true;
       const dx = e.clientX - rot.lastX;
       const dy = e.clientY - rot.lastY;
       if (is3D) {
         rot.lon = ((rot.lon - dx * 0.45 + 180) % 360) - 180;
-        rot.lat = Math.max(-45, Math.min(48, rot.lat + dy * 0.35));
+        if (!press.touch) {
+          rot.lat = Math.max(-45, Math.min(48, rot.lat + dy * 0.35));
+          rot.velLat = dy * 8;
+        }
         rot.velLon = -dx * 10;
-        rot.velLat = dy * 8;
       }
       rot.lastX = e.clientX;
       rot.lastY = e.clientY;
@@ -1192,6 +1230,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
       return;
     }
 
+    if (e.pointerType === "touch") return;
     const hit = hitTestPin(e.clientX, e.clientY);
     localHoverKeyRef.current = hit ? hit.key : "";
     setTipPin((prev) => {

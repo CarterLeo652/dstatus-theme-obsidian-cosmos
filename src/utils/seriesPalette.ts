@@ -1,6 +1,19 @@
 import { useLayoutEffect, useRef } from "react";
 
-export const LINE_COLORS = ["#f0b35a", "#7daef2", "#a994e8", "#7ec9a9", "#ff8a3d", "#ff4d12"];
+export const LINE_COLORS = [
+  "#f0b35a",
+  "#7daef2",
+  "#a994e8",
+  "#7ec9a9",
+  "#ff8a3d",
+  "#ff4d12",
+  "#5fd4d4",
+  "#e689b8",
+  "#c6d96a",
+  "#6fa0ff",
+  "#f2c97d",
+  "#9fe0b0",
+];
 
 /** Keep surviving lines in their colour slots and restore old slots when available. */
 export function useSeriesPalette(scope: string, ids: string[]): Map<string, string> {

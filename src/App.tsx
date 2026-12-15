@@ -8,6 +8,7 @@ import { NodePage } from "./pages/NodePage";
 import { ServiceStatusPage } from "./pages/ServiceStatusPage";
 import type { RouteValue } from "./dstatus-theme";
 import { getDs, useResource, useStore } from "./sdk";
+import { markColdRevealSpent, type PageRevealMode } from "./utils/coldReveal";
 import { useRangeParams } from "./utils/routeQuery";
 import { installSmoothScroll, syncSmoothScroll } from "./utils/smoothScroll";
 
@@ -29,13 +30,6 @@ export function App() {
   const [hideCash, setHideCash] = useState<boolean>(() =>
     ds.storage.get<boolean>("hideCash", false),
   );
-  const [initDone, setInitDone] = useState(false);
-
-  // Release initial opening-ceremony class once settled so card FLIP & hover never fight animation-fill-mode
-  useEffect(() => {
-    const timer = window.setTimeout(() => setInitDone(true), 1250);
-    return () => window.clearTimeout(timer);
-  }, []);
 
   // Track navigation hierarchy direction (init / deep / back / peer) synchronously with zero extra re-render
   const routeKey = `${route.page}:${route.params.sid ?? ""}:${route.params.key ?? ""}`;
@@ -59,6 +53,9 @@ export function App() {
     };
   }
   const navDir = navStateRef.current.dir;
+  if (navDir !== "init") {
+    markColdRevealSpent();
+  }
 
   useEffect(() => {
     document.documentElement.style.colorScheme = "dark";
@@ -113,7 +110,14 @@ export function App() {
   );
 
   const pageTransitions = appearance.pageTransitions !== false;
+  const revealMode: PageRevealMode = !pageTransitions
+    ? "off"
+    : navDir === "init"
+      ? "cold"
+      : "soft";
   const showConnBanner = conn.state === "offline" || conn.state === "reconnecting";
+  // Keep NodePage mounted across node-to-node navigation so the switcher & tabs never flash or jump.
+  const stageKey = route.page === "node" ? "node" : routeKey;
 
   return (
     <div className="aura-app">
@@ -143,22 +147,29 @@ export function App() {
       )}
 
       <div
-        key={routeKey}
+        key={stageKey}
         className={`cw-page-stage ${
-          pageTransitions
-            ? navDir === "init" && initDone
-              ? ""
-              : `is-dir-${navDir}`
+          pageTransitions && navDir !== "init" && route.page === "other"
+            ? `is-fallback-route is-dir-${navDir}`
             : ""
-        }`}
+        }`.trim()}
       >
-        {route.page === "home" && <HomePage config={config} onOpenNode={openNode} />}
+        {route.page === "home" && <HomePage config={config} onOpenNode={openNode} revealMode={revealMode} />}
 
-        {route.page === "node" && route.params.sid && <NodePage sid={route.params.sid} requestedTab={rangeParams.tab} query={rangeParams.query} />}
+        {route.page === "node" && route.params.sid && (
+          <NodePage
+            sid={route.params.sid}
+            requestedTab={rangeParams.tab}
+            query={rangeParams.query}
+            hideCash={hideCash}
+            pageTransitions={pageTransitions}
+            revealMode={revealMode}
+          />
+        )}
 
-        {route.page === "network-quality" && <NetworkQualityPage query={rangeParams.query} />}
+        {route.page === "network-quality" && <NetworkQualityPage query={rangeParams.query} revealMode={revealMode} />}
 
-        {route.page === "service-status" && <ServiceStatusPage serviceKey={route.params.key} query={rangeParams.query} />}
+        {route.page === "service-status" && <ServiceStatusPage serviceKey={route.params.key} query={rangeParams.query} revealMode={revealMode} />}
 
         {route.page === "other" && (
           <main className="aura-main">

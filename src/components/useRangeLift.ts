@@ -1,18 +1,51 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
-/** Move the plotted data when a selected interval arrives. The controls and plot frame stay in place. */
+/** Expressive staggered baseline bloom for bar strips when a new interval arrives. */
 export function useRangeLift(ref: RefObject<HTMLElement | null>, displayedRange?: string) {
-  const motion = useRef<Animation | null>(null);
+  const animations = useRef<Animation[]>([]);
+  const prevRangeRef = useRef<string | undefined>(displayedRange);
+
   useLayoutEffect(() => {
+    for (const anim of animations.current) anim.cancel();
+    animations.current = [];
     const element = ref.current;
-    const previous = motion.current;
-    const from = element && previous?.playState === "running" ? getComputedStyle(element).transform : "translateY(4px)";
-    previous?.cancel();
-    motion.current = null;
-    if (!element || !displayedRange || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    motion.current = element.animate([{ transform: from }, { transform: "translateY(0)" }], {
-      duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-    });
+    const isSwitch = prevRangeRef.current !== undefined && prevRangeRef.current !== displayedRange;
+    prevRangeRef.current = displayedRange;
+    if (!element || !displayedRange || !isSwitch || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+
+    const bars = Array.from(element.children) as HTMLElement[];
+    if (bars.length > 1) {
+      bars.forEach((bar, idx) => {
+        const anim = bar.animate(
+          [
+            { opacity: 0.25, transform: "scaleY(0.28)", transformOrigin: "center bottom" },
+            { opacity: 1, transform: "scaleY(1)", transformOrigin: "center bottom" },
+          ],
+          {
+            duration: 340,
+            delay: Math.min(idx, 28) * 10,
+            easing: "cubic-bezier(0.22, 1.12, 0.36, 1)",
+            fill: "backwards",
+          },
+        );
+        animations.current.push(anim);
+      });
+    } else {
+      animations.current.push(
+        element.animate(
+          [
+            { opacity: 0.2, transform: "translateY(8px)" },
+            { opacity: 1, transform: "translateY(0)" },
+          ],
+          { duration: 320, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
+        ),
+      );
+    }
+    return () => {
+      for (const anim of animations.current) anim.cancel();
+      animations.current = [];
+    };
   }, [displayedRange, ref]);
-  useLayoutEffect(() => () => motion.current?.cancel(), []);
 }

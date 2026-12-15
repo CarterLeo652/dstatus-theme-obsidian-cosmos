@@ -234,8 +234,46 @@
 
 .cw-cn-isp-mid {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
   min-width: 0;
+}
+
+.cw-cn-route {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  padding: 2px 4px;
+  border-radius: 3px;
+  border: 1px solid var(--hair);
+  color: var(--text-secondary);
+  background: rgba(238, 233, 223, 0.04);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 58%;
+  flex-shrink: 1;
+}
+
+.cw-cn-route[data-tier="premium"] {
+  color: var(--gold);
+  border-color: rgba(240, 179, 90, 0.36);
+  background: rgba(240, 179, 90, 0.09);
+}
+
+.cw-cn-route[data-tier="optimized"] {
+  color: var(--ice);
+  border-color: rgba(125, 174, 242, 0.32);
+  background: rgba(125, 174, 242, 0.08);
+}
+
+.cw-cn-route[data-tier="weak"] {
+  color: rgba(255, 138, 61, 0.85);
+  border-color: rgba(255, 138, 61, 0.25);
+  background: rgba(255, 138, 61, 0.06);
 }
 
 /* 3px 24-Segment Optical Status Ribbon */
@@ -276,9 +314,9 @@
   background: rgba(126, 201, 169, 0.76);
 }
 
-/* Narrow mobile tuning */
+/* Narrow mobile tuning (keep route badges legible down to 320px without ellipsis) */
 
-@media (max-width: 400px) {
+@media (max-width: 420px) {
   .cw-card-network-aggregate {
     column-gap: 12px;
   }
@@ -289,6 +327,17 @@
 
   .cw-card-network-isps {
     column-gap: 10px;
+    height: auto;
+    min-height: 40px;
+  }
+
+  .cw-cn-isp {
+    grid-template-rows: 13px auto 3px;
+  }
+
+  .cw-cn-isp-mid {
+    flex-wrap: wrap;
+    row-gap: 3px;
   }
 
   .cw-cn-isp + .cw-cn-isp::before {
@@ -305,6 +354,12 @@
 
   .cw-cn-loss {
     font-size: 9.5px;
+  }
+
+  .cw-cn-route {
+    font-size: 8.5px;
+    padding: 1.5px 4px;
+    max-width: 100%;
   }
 }
 
