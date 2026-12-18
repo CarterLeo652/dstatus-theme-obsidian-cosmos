@@ -1,3 +1,4 @@
+import { reduceMotion } from "../themeSettings";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { DStatusTheme, NetworkView, OverviewValue, ThemeConfig } from "../dstatus-theme";
@@ -9,6 +10,7 @@ import { getOverviewHealth, HomeHealth } from "./HomeHealth";
 import { ResourceNotice } from "./ResourceNotice";
 import { RegionFlag } from "./RegionFlag";
 import { MetricValue, SmoothValue } from "./SmoothTelemetry";
+import { useThemeSettings } from "../themeSettings";
 import { StarMapGlobe } from "./StarMapGlobe";
 
 interface CommandHeroProps {
@@ -80,7 +82,7 @@ function OnlineCount({ count }: { count: number }) {
   useLayoutEffect(() => {
     if (previous.current === count) return;
     previous.current = count;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (reduceMotion()) return;
     const node = numberRef.current!;
     node.classList.add("cw-online-roll");
     const clear = () => node.classList.remove("cw-online-roll");
@@ -105,6 +107,8 @@ export const CommandHero = memo(function CommandHero({
   const ds = getDs();
   const fm = ds.format;
   const regionMap = config.home.regionMap;
+  const settings = useThemeSettings();
+  const showWave = settings.showMetrics && settings.showThroughput;
   const overviewRes = useResource(ds.overview);
   const overview = overviewRes.data;
   const homeHealth = getOverviewHealth(overview);
@@ -157,7 +161,7 @@ export const CommandHero = memo(function CommandHero({
 
   useLayoutEffect(() => {
     clearRegionPreview();
-  }, [clearRegionPreview, hasOverview, selectedRegion, showRegions, regionMap.view]);
+  }, [clearRegionPreview, hasOverview, selectedRegion, showRegions, regionMap.view, settings.showGlobe, settings.hoverRegion]);
 
   useEffect(() => {
     window.addEventListener("blur", clearRegionPreview);
@@ -173,6 +177,7 @@ export const CommandHero = memo(function CommandHero({
   }, [clearRegionPreview, onSelectRegion]);
 
   function previewRegion(event: PointerEvent<HTMLButtonElement>, key: string) {
+    if (!settings.hoverRegion || !settings.showGlobe) return;
     if (event.pointerType !== "mouse" || event.buttons !== 0 || key === hoveredRegion) return;
     if (regionMap.view === "2d") {
       setHoveredRegion(key);
@@ -281,7 +286,7 @@ export const CommandHero = memo(function CommandHero({
 
     if (wakeWaveRef.current) wakeWaveRef.current();
     else paintWave();
-  }, [wave, hasOverview, hasLiveSample, overviewRes.availability, overviewRes.receivedAt, inSpeed, outSpeed, paintWave]);
+  }, [wave, showWave, hasOverview, hasLiveSample, overviewRes.availability, overviewRes.receivedAt, inSpeed, outSpeed, paintWave]);
 
   // Keep receiving samples offscreen, but only animate while the plot is visible.
   useEffect(() => {
@@ -350,7 +355,7 @@ export const CommandHero = memo(function CommandHero({
     const wake = (resume = false) => {
       if (rafId || document.hidden || !inView || wave.buffer.length < 2) return;
       // Don't replay a backlog of missed frames when scrolling back to the plot.
-      if (motion?.matches || (resume && wave.dirty)) {
+      if (settings.staticMotion || motion?.matches || (resume && wave.dirty)) {
         wave.scrollOffset = 0;
         wave.displayPeak = targetWavePeak(wave);
         wave.dirty = false;
@@ -386,7 +391,7 @@ export const CommandHero = memo(function CommandHero({
       motion?.removeEventListener("change", onVisibility);
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [wave, hasOverview, hasLiveSample, paintWave]);
+  }, [wave, hasOverview, hasLiveSample, paintWave, showWave, settings.staticMotion]);
 
   const regions = useMemo(() => (overview?.regions ?? []).map((region) => ({
     ...getNodeRegion({ region }),
@@ -406,7 +411,7 @@ export const CommandHero = memo(function CommandHero({
   }
 
   const onlinePct = overview.total > 0 ? Math.round((overview.online / overview.total) * 100) : 0;
-  const showGlobe = showRegions && regionMap.enabled && regionMap.showMap && regions.length > 0;
+  const showGlobe = settings.showGlobe && showRegions && regionMap.enabled && regionMap.showMap && regions.length > 0;
 
   return (
     <section className="cw-hero" aria-label="星群遥测总览">
@@ -513,7 +518,7 @@ export const CommandHero = memo(function CommandHero({
               regions={regions}
               regionMap={regionMap}
               selectedRegion={selectedRegion}
-              hoveredRegion={regions.some((region) => region.key === hoveredRegion) ? hoveredRegion : ""}
+              hoveredRegion={settings.hoverRegion && regions.some((region) => region.key === hoveredRegion) ? hoveredRegion : ""}
               onInteractionStart={clearRegionPreview}
               onSelectRegion={selectRegion}
             />
@@ -521,7 +526,7 @@ export const CommandHero = memo(function CommandHero({
         </div>
 
         {/* Open Hairline Telemetry Strip with Monotone Cubic Bezier Live Wave */}
-        <div className="cw-metrics-strip">
+        {settings.showMetrics && <div className={showWave ? "cw-metrics-strip" : "cw-metrics-strip no-wave"}>
           <div className="cw-m-col">
             <div className="cw-m-k">CPU AVG</div>
             <div className="cw-m-v">
@@ -569,7 +574,7 @@ export const CommandHero = memo(function CommandHero({
             </div>
           </div>
 
-          <div className="cw-m-col cw-m-col-wave">
+          {showWave && <div className="cw-m-col cw-m-col-wave">
             <div className="cw-m-wave-top">
               <span className="cw-m-k">THROUGHPUT</span>
               <span className="cw-m-speeds">
@@ -690,8 +695,8 @@ export const CommandHero = memo(function CommandHero({
                 <ChartPoint ref={beaconRef} color="#f0b35a" x="100%" pulse />
               </g>
             </svg>
-          </div>
-        </div>
+          </div>}
+        </div>}
       </div>
     </section>
   );

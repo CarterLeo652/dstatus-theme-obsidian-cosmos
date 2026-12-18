@@ -226,6 +226,12 @@ export interface AssetPreviewValue extends ReadValue {
     created: number | null;
     /** 按 30 天换算的资产月均成本 CNY 元；不是购买参考月价。 */
     monthlyCost30d: number | null;
+    /** 当前可见节点的一次性收机溢价，未公开或没有记录时为 null。缺汇率的节点仅计数，全部缺失时合计为 null。 */
+    purchasePremium: {
+        count: number;
+        missing: number;
+        totalCny: number | null;
+    } | null;
     /** 汇总币种。 */
     currency: 'CNY';
     /** 有账单金额和到期信息的节点数，不因缺汇率减少。 */
@@ -872,7 +878,7 @@ export interface NetworkIspRoute {
 export interface NetworkIspCurrent {
     /** 运营商代码。 */
     code: 'telecom' | 'unicom' | 'mobile';
-    /** 显示名：电信、联通、移动。 */
+    /** 显示名：智能汇总为电信、联通、移动；全站指定或单台锁定目标时为对应目标/网络显示名。 */
     isp: string;
     /** 这一网的测量状态，含义同节点综合（获取中、刷新失败时三格同节点一起变）。 */
     state: NetworkState;
@@ -1087,6 +1093,10 @@ export interface NetworkQualityBoard extends TimeWindow {
     generatedAt: number;
     /** 24 段的间隔秒数。 */
     slotSeconds: number;
+    /** 主控刷新看板节拍（秒）；旧主控 null。 */
+    refreshSec?: number | null;
+    /** 数据截至秒时间戳；旧主控 null。 */
+    dataAsOf?: number | null;
     /** 目标目录。 */
     targets: NetworkTarget[];
     /** 全部当前可见节点。 */
@@ -1107,6 +1117,10 @@ export interface NetworkQualityBoard extends TimeWindow {
         spikeCount: number;
         /** 基线，ms；无有效值 null。 */
         baselineMs: number | null;
+        /** 平时丢包节点中位基线（台数）；无基线 null。 */
+        base?: number | null;
+        /** 归一化柱高（0–1）。 */
+        height?: number;
         /** 提醒档。 */
         severity: Severity;
     })[];
@@ -1155,7 +1169,7 @@ export interface NetworkQualityQuery {
     /** 排序列；目标/运营商列需要 id，缺值始终后置。 */
     sort?: {
         /** 指标。 */
-        by: 'name' | 'score' | 'latency' | 'loss' | 'jitter';
+        by: 'name' | 'score' | 'latency' | 'loss' | 'jitter' | 'lastIssue';
         /** 目标/组 ID，省略节点综合值。 */
         id?: string;
         /** 方向。 */
@@ -1187,6 +1201,8 @@ export interface NetworkQualityLine {
     maxLatencyMs: (number | null)[] | null;
     /** 每桶丢包峰值百分数；缺数 null，不能替代区间均值。 */
     lossPeakPct: (number | null)[];
+    /** 每桶首包 SYN 重传率（0–100%）；旧探针或未返回时 null。 */
+    retransPct?: (number | null)[] | null;
     /** 整段最高丢包百分数；无数据 null。 */
     peakLossPct: number | null;
     /** 最后丢包秒时间戳；未观察到 null。 */
@@ -1408,6 +1424,8 @@ export interface IpInfoValue extends ReadValue {
         canPlot: boolean;
         /** 与面板地区标注是否一致；任一无法判定 null。 */
         matchesNodeRegion: boolean | null;
+        /** 公开城市级 IANA 时区名称（如 Asia/Hong_Kong）；未知 null。 */
+        timezone?: string | null;
     };
     /** 地理数据署名，不含查询参数/身份信息。 */
     attributions: {
@@ -1503,6 +1521,21 @@ export interface PlatformReportValue {
     /** 本次计数。 */
     counts: PlatformCounts;
 }
+/** 单个出口协议族（IPv4 / IPv6）的公开流媒体检测结果。 */
+export interface StreamingFamilyValue {
+    /** 出口协议族。 */
+    family: 'ipv4' | 'ipv6' | 'dual' | 'unknown';
+    /** 该出口最近一次成功报告；无报告 null。 */
+    report: PlatformReportValue | null;
+    /** 该出口各平台结果。 */
+    platforms: PlatformView[];
+    /** 全部平台计数。 */
+    counts: PlatformCounts;
+    /** 常用平台计数。 */
+    popularCounts: PlatformCounts;
+    /** 最近一次检测是否跳过该出口。 */
+    skipped: boolean;
+}
 /** 平台公开报告；与 IP 数据分开请求、分开失败、分开刷新。 */
 export interface StreamingUnlockValue extends ReadValue {
     /** 最新成功公开报告；从无报告 null，最近尝试失败可保留旧报告。 */
@@ -1513,6 +1546,8 @@ export interface StreamingUnlockValue extends ReadValue {
     counts: PlatformCounts;
     /** 常用平台计数。 */
     popularCounts: PlatformCounts;
+    /** 多出口节点（如同时具备 IPv4 与 IPv6 出口）的按出口拆分结果；单出口或旧主控省略。 */
+    families?: StreamingFamilyValue[];
     /** 同 family、同分组、同平台集合的上次报告比较。 */
     comparison: {
         /** 是否可比。 */
@@ -1828,6 +1863,12 @@ export interface PublicServiceValue {
     availabilityPct: number | null;
     /** 90 天覆盖率百分数；未知 null。 */
     coveragePct: number | null;
+    /** 最近一次检测秒时间戳；未知 null。 */
+    checkedAt?: number | null;
+    /** 最近一次成功响应延迟 ms；无样本 null。 */
+    latencyMs?: number | null;
+    /** 90 天平均响应延迟 ms；无样本 null。 */
+    avgLatency90d?: number | null;
     /** 90 天历史健康条，保留质量和状态。 */
     history: ServiceHistoryBucket[];
 }
@@ -1857,6 +1898,8 @@ export interface ServiceStatusOverview {
     recentIncidents: ServiceIncident[];
     /** 同条件全部事件数，供“更多”展示。 */
     recentIncidentTotal: number;
+    /** 探测间隔秒数；未知 null。 */
+    intervalSec?: number | null;
     /** 生成秒时间戳。 */
     generatedAt: number;
 }
@@ -1929,6 +1972,8 @@ export interface NavItem {
     icon: string | null;
     /** 是否新窗口。 */
     newWindow: boolean;
+    /** 导航项种类：内置页或站长自定义链接。 */
+    kind?: 'builtin' | 'link';
     /** 当前主题接管时为 true，否则整页跳转。 */
     themeRoute: boolean;
 }
@@ -2092,11 +2137,11 @@ export interface PreviewValue {
     themeId: string | null;
     /** 是否仅本次访问生效，不改变全站已启用主题。 */
     isolated: boolean;
-    /** 数据来自真实游客视图还是宿主测试数据。 */
+    /** 数据来自真实游客视图（已移除运行时模拟引擎，`mock` 字段仅作类型向后兼容保留）。 */
     dataMode: 'live' | 'mock';
-    /** 当前模拟场景；非模拟 null。 */
+    /** 向后兼容占位类型，运行期恒为 null。 */
     mock: {
-        /** 场景枚举，不承诺 URL 开关。 */
+        /** 历史模拟场景联合类型，运行期不再激活。 */
         scenario: 'offline' | 'empty' | 'error' | 'disconnect' | 'nodes' | 'network-off' | 'warning' | 'expiring' | 'unlimited' | 'denied';
         /** 放大节点数；非 nodes null。 */
         nodeCount: number | null;
@@ -2130,6 +2175,8 @@ export interface ThemeConfig {
     };
     /** 页脚；GitHub 地址与开关分开，不让主题猜仓库地址。 */
     footer: {
+        /** 是否显示页脚（站长可在后台隐藏整条页脚；缺失按 true）。 */
+        showFooter?: boolean;
         /** 站长文字。 */
         customText: string;
         /** 安全链接。 */
@@ -2145,7 +2192,7 @@ export interface ThemeConfig {
     branding: {
         /** 是否必须显示 DStatus 链接。 */
         showDStatusLink: boolean;
-        /** 品牌地址。 */
+        /** 品牌地址（配置页脚推广码时自动附带推广参数）。 */
         href: string;
         /** 品牌名称。 */
         text: string;
@@ -2181,6 +2228,8 @@ export interface ThemeConfig {
         offlineNodesLast: boolean;
         /** 普通标签可见；购买标签独立。 */
         tagsVisible: boolean;
+        /** 三网回程线路标签全局开关（站长可在后台关闭回程标签显示；缺失按 true）。 */
+        ispRouteEnabled?: boolean;
         /** 默认节点情况区显示。 */
         nodesEnabled: boolean;
         /** 默认网络概况区显示，不等于网络探测开关。 */
@@ -2218,7 +2267,7 @@ export interface ThemeConfig {
             /** 地区区块。 */
             enabled: boolean;
         };
-        /** 只保留站点地图显示意图；LazyModules 仅提供 2D，3D 几何不在本次契约。 */
+        /** 站点默认地图视图意图；主题可结合 LazyModules.map（2D 裁切与 3D 球面投影）渲染。 */
         regionMap: {
             /** 地图最终显隐（含设备条件）。 */
             enabled: boolean;
@@ -2265,10 +2314,16 @@ export interface ThemeConfig {
             availability: Availability;
         }[];
     };
-    /** 网络看板默认节点范围及模块门禁。 */
+    /** 网络看板默认节点范围、曲线配置及模块门禁。 */
     networkQuality: FeatureValue & {
         /** 默认范围。 */
         defaultNodeScope: 'all' | 'online';
+        /** 每张曲线卡片默认展示条数（0 表示全部）。 */
+        maxCurves?: number;
+        /** 曲线悬浮提示最多列出条数（0 表示全部）。 */
+        tooltipLimit?: number;
+        /** 曲线默认排序策略。 */
+        curvePriority?: 'default' | 'latency-asc' | 'latency-desc' | 'name' | 'region' | 'problem-first';
     };
     /** 服务状态独立布局意图；不改变接管范围。 */
     serviceStatus: {
@@ -2289,6 +2344,10 @@ export interface ThemeConfig {
         canLogin: boolean;
         /** 登录路径。 */
         loginHref: string;
+        /** 退出登录路径（整页跳转请带 data-reload）。 */
+        logoutHref?: string;
+        /** 管理后台路径（整页跳转请带 data-reload）。 */
+        adminHref?: string;
         /** 有效分享仅作用于该 sid，不扩大首页集合。 */
         access: {
             /** 来源。 */
@@ -2299,6 +2358,8 @@ export interface ThemeConfig {
     };
     /** 当前私有预览/模拟上下文；相关能力未接入时 active=false、dataMode=live。 */
     preview: PreviewValue;
+    /** 当前主题自定义设置（来自 manifest.json 声明的 theme.settingsSchema 与站长后台保存值合并后的公开配置；未声明时为空对象）。 */
+    themeSettings: Readonly<Record<string, unknown>>;
 }
 /** 官方游客偏好仓；访客本机 → 站点默认 → 内置默认；与主题私有 storage 分开。 */
 export interface PreferenceStore<T> extends Store<T> {
@@ -2394,6 +2455,8 @@ export interface RouteParams {
         region?: string;
         /** 分组。 */
         group?: string;
+        /** 网络质量目标 ID（从网络质量抽屉跳转至节点详情对应目标）。 */
+        target?: string;
     };
 }
 /** 路由当前值；不可访问页面仍保留宿主拒绝页语义。 */
@@ -2559,8 +2622,8 @@ export interface FormatApi {
     trafficState(value: TrafficSummary): Formatted;
     /** 系统名与版本组合，避免主题自行拼接重复发行版名。 */
     os(value: NodeView['os']): Formatted;
-    /** 国家/本地/其他/未知地区名称，名称缺失使用官方语义兜底。 */
-    region(value: RegionView): Formatted;
+    /** 国家/本地/其他/未知地区名称，名称缺失使用官方语义兜底；style='short' 输出短名（如 香港、马来、本地）。 */
+    region(value: RegionView, style?: 'full' | 'short'): Formatted;
     /** 协议徽标文字；null 表示无徽标。 */
     protocol(value: NodeView['protocol']): Formatted;
     /** 温度 ℃；缺值输出缺数。 */
@@ -2635,6 +2698,8 @@ export interface AssetsApi {
     flagDimensions(code: string | null | undefined): AssetDimensions | null;
     /** 系统图标尺寸；未知平台使用内置通用图标尺寸。 */
     osDimensions(platform: string | null): AssetDimensions;
+    /** 按平台名称或图标键返回内置系统图标地址；无法识别返回 null。 */
+    os?(platform: string | null | undefined): string | null;
     /** 官方壁纸预设。 */
     wallpaperPresets(): {
         /** ID。 */
@@ -2664,18 +2729,57 @@ export interface MapOutline {
     /** 国家几何，排除无有效轮廓项。 */
     countries: MapGeometry[];
 }
-/** 不用不下载的无框架工具，未承诺的图表交互/3D/安装提示不在其中。 */
+/** 2D 裁切等比投影视图参数（纬度 76° 至 -50°，与官方 2D 世界地图同源）。 */
+export interface MapFlatView {
+    /** 每度对应像素比例。 */
+    scale: number;
+    /** 左上角水平偏移 px。 */
+    ox: number;
+    /** 左上角垂直偏移 px。 */
+    oy: number;
+}
+/** 3D 正交地球投影视图参数（经纬度单位 °）。 */
+export interface MapGlobeView {
+    /** 球心横坐标 px。 */
+    cx: number;
+    /** 球心纵坐标 px。 */
+    cy: number;
+    /** 球体半径 px。 */
+    r: number;
+    /** 视角中心经度 °。 */
+    lng0: number;
+    /** 视角中心纬度 °。 */
+    lat0: number;
+}
+/** 不用不下载的无框架工具，按需提供 2D/3D 地图投影与图标。 */
 export interface LazyModules {
-    /** 2D 地图，绘制和配色由主题决定。 */
+    /** 2D/3D 世界地图几何与投影工具，绘制和配色由主题决定。 */
     map: {
         /** 世界轮廓。 */
         outline(): Promise<MapOutline>;
-        /** 经度/纬度 ° 与画布 px → 像素坐标。 */
+        /** 全纬度（-90°..90°）线性投影：经度/纬度 ° 与画布 px → 像素坐标。 */
         project(lon: number, lat: number, width: number, height: number): [
             number,
             number
         ];
-        /** 国家锚点经纬度 °；没有 null。 */
+        /** 计算裁切极地后的等比 2D 地图视口（与官方 2D 地图同源）。 */
+        fitFlat?(width: number, height: number): MapFlatView;
+        /** 按 2D 裁切视口投影经纬度 → 像素坐标。 */
+        projectFlat?(view: MapFlatView, lon: number, lat: number): [
+            number,
+            number
+        ];
+        /** 3D 球面正交投影：返回 [x, y, depth]，depth > 0 位于正面半球。 */
+        projectGlobe?(lon: number, lat: number, view: MapGlobeView): [
+            number,
+            number,
+            number
+        ];
+        /** 3D 球面反投影：屏幕像素坐标 → 经纬度，点在球外返回 null。 */
+        unprojectGlobe?(x: number, y: number, view: MapGlobeView): MapCoordinate | null;
+        /** 两地间大圆弧插值经纬度序列（用于 2D/3D 飞线绘制）。 */
+        arcPoints?(from: MapCoordinate, to: MapCoordinate, steps?: number): MapCoordinate[];
+        /** 国家锚点经纬度 °；没有 null（需先 await outline()）。 */
         anchor(code: string): MapCoordinate | null;
     };
     /** 按需 SVG 图标，颜色使用 currentColor。 */
@@ -2688,7 +2792,7 @@ export interface LazyModules {
     };
 }
 /** 已接入能力的稳定键；mock/preview 只有实际实现并可用时才出现，不承诺 URL 语法。 */
-export type ThemeCapability = 'config' | 'configuration' | 'color-mode' | 'storage' | 'preferences' | 'appearance' | 'router' | 'format' | 'dom' | 'sparkline' | 'assets' | 'connection' | 'nodes' | 'overview' | 'network' | 'node' | 'asset-preview' | 'network-quality' | 'service-status' | 'features' | 'home-query' | 'map' | 'icons' | 'mock' | 'preview' | 'experimental.routeMonitor';
+export type ThemeCapability = 'config' | 'configuration' | 'color-mode' | 'storage' | 'preferences' | 'appearance' | 'router' | 'format' | 'dom' | 'sparkline' | 'assets' | 'connection' | 'nodes' | 'overview' | 'network' | 'node' | 'asset-preview' | 'network-quality' | 'service-status' | 'features' | 'home-query' | 'theme-settings' | 'map' | 'icons' | 'mock' | 'preview' | 'experimental.routeMonitor';
 /** P2 路由监控只保留位置和可用性；不冻结目标/逐跳/快照形状，不接受任意接口调用。 */
 export interface ExperimentalApi {
     /** 本节点实验路由监控能力；仅定时公开投影，具体数据方法待独立版本契约，不承诺稳定。 */
@@ -2699,14 +2803,16 @@ export interface ExperimentalApi {
         contract: string | null;
     };
 }
-/** window.DStatusTheme。init() 完成前仅可用 version/contract/capabilities、init、colorMode、storage、dom、sparkline、ready/readyAt；其余成员须先 await init()。 */
+/** window.DStatusTheme。init() 完成前仅可用 version/contract/capabilities/hasCapability、init、colorMode、storage、dom、sparkline、ready/readyAt；其余成员须先 await init()。 */
 export interface DStatusTheme {
-    /** 实际 SDK 发行版本。 */
+    /** 实际 SDK 发行版本（遵循语义化版本，如 1.0.0）。 */
     version: string;
-    /** 实现完整 0.4 后才能报告此值。 */
-    contract: '0.4';
-    /** 真正已装配的能力，不以类型存在作为实现完成证据。 */
+    /** 公开契约版本线（v1.x 始终保持向后兼容）。 */
+    contract: '1.0';
+    /** 真正已装配的能力清单，不以类型存在作为实现完成证据。 */
     capabilities: ThemeCapability[];
+    /** 探测当前主控运行时是否已装配指定能力（支持传入未来新增能力名做前向探测，init() 前即可调用）。 */
+    hasCapability(capability: ThemeCapability | (string & {})): boolean;
     /** 主题入口第一行须 await DStatusTheme.init()，兑现后所有同步读取均可用。
      * 主控出页已有内联启动配置时立即兑现；纯静态部署取 /api/public/bootstrap 后兑现。
      * 失败以 PublicError 拒绝，不以默认配置冒充成功；重复调用共享初始化，不重复请求。

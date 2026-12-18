@@ -1,3 +1,4 @@
+import { reduceMotion } from "../themeSettings";
 /**
  * Centralized 60fps exponential-damping animation scheduler.
  *
@@ -45,7 +46,7 @@ let lastFrame = 0;
 let listenersBound = false;
 
 function prefersReducedMotion(): boolean {
-  return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  return reduceMotion();
 }
 
 function bindVisibilityReset() {

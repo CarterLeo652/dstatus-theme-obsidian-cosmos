@@ -1,18 +1,23 @@
 :root {
+  color-scheme: only dark;
+  --base-rgb: 10, 10, 11;
+  --panel-rgb: 14, 14, 16;
+  --ink-rgb: 238, 233, 223;
+  --accent-rgb: 240, 179, 90;
   --bg: #0a0a0b;
-  --surface: rgba(10, 10, 11, 0.72);
-  --surface-hover: rgba(18, 16, 14, 0.84);
-  --surface-panel: rgba(11, 11, 12, 0.76);
+  --surface: rgba(var(--base-rgb), 0.72);
+  --surface-hover: rgba(var(--panel-rgb), 0.84);
+  --surface-panel: rgba(var(--panel-rgb), 0.76);
 
-  --hair: rgba(238, 233, 223, 0.11);
-  --hair-soft: rgba(238, 233, 223, 0.065);
-  --hair-2: rgba(238, 233, 223, 0.22);
+  --hair: rgba(var(--ink-rgb), 0.11);
+  --hair-soft: rgba(var(--ink-rgb), 0.065);
+  --hair-2: rgba(var(--ink-rgb), 0.22);
 
   --text: #eee9df;
   --text-secondary: #b8b2a6;
   --text-muted: #736e65;
 
-  --gold: #f0b35a;
+  --gold: rgb(var(--accent-rgb));
   --ice: #7daef2;
   --nebula: #a994e8;
   --ember: #ff8a3d;
@@ -21,8 +26,8 @@
   --warn: #f0b35a;
   --bad: #ff4d12;
 
-  --chart-grid: rgba(238, 233, 223, 0.08);
-  --chart-cursor: rgba(240, 179, 90, 0.55);
+  --chart-grid: rgba(var(--ink-rgb), 0.08);
+  --chart-cursor: rgba(var(--accent-rgb), 0.55);
   --chart-dot-stroke: #0a0a0b;
 
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
@@ -76,11 +81,11 @@ body {
   -moz-osx-font-smoothing: grayscale;
   overflow-x: clip;
   scrollbar-width: thin;
-  scrollbar-color: rgba(240, 179, 90, 0.28) #0a0a0b;
+  scrollbar-color: rgba(var(--accent-rgb), 0.28) var(--bg);
 }
 
 ::selection {
-  background: rgba(240, 179, 90, 0.28);
+  background: rgba(var(--accent-rgb), 0.28);
   color: #fffaf0;
 }
 
@@ -94,12 +99,12 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(238, 233, 223, 0.16);
+  background: rgba(var(--ink-rgb), 0.16);
   border-radius: 99px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(240, 179, 90, 0.45);
+  background: rgba(var(--accent-rgb), 0.45);
 }
 
 /* Shimmer Hairline Skeletons */
@@ -116,12 +121,12 @@ body {
 .cw-skel-card,
 .cw-skel-panel {
   border-radius: 10px;
-  border: 1px solid rgba(238, 233, 223, 0.08);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
   background: linear-gradient(
     110deg,
-    rgba(14, 14, 16, 0.7) 25%,
-    rgba(240, 179, 90, 0.065) 50%,
-    rgba(14, 14, 16, 0.7) 75%
+    rgba(var(--panel-rgb), 0.7) 25%,
+    rgba(var(--accent-rgb), 0.065) 50%,
+    rgba(var(--panel-rgb), 0.7) 75%
   );
   background-size: 220% 100%;
   animation: cw-shimmer 1.8s ease-in-out infinite;
@@ -169,9 +174,9 @@ button {
   inset: 0;
   background: linear-gradient(
     90deg,
-    rgba(10, 10, 11, 0.54) 0%,
-    rgba(10, 10, 11, 0.24) 42%,
-    rgba(10, 10, 11, 0) 76%
+    rgba(var(--base-rgb), 0.54) 0%,
+    rgba(var(--base-rgb), 0.24) 42%,
+    rgba(var(--base-rgb), 0) 76%
   );
   pointer-events: none;
 }
@@ -462,12 +467,12 @@ button {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(240, 179, 90, 0.35) 28%,
-    rgba(240, 179, 90, 0.88) 52%,
-    rgba(240, 179, 90, 0.35) 76%,
+    rgba(var(--accent-rgb), 0.35) 28%,
+    rgba(var(--accent-rgb), 0.88) 52%,
+    rgba(var(--accent-rgb), 0.35) 76%,
     transparent 100%
   );
-  box-shadow: 0 0 8px rgba(240, 179, 90, 0.28);
+  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.28);
   animation: cw-panel-sheen 1.15s cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
 }
 
@@ -701,8 +706,8 @@ button {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  border: 1px solid rgba(240, 179, 90, 0.65);
-  box-shadow: 0 0 10px rgba(240, 179, 90, 0.25);
+  border: 1px solid rgba(var(--accent-rgb), 0.65);
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.25);
   pointer-events: none;
   z-index: 90;
   animation: cw-ring-pulse 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
@@ -828,10 +833,10 @@ button {
   top: 0;
   left: 0;
   border-radius: 6px;
-  border: 1px solid rgba(240, 179, 90, 0.55);
-  background: rgba(240, 179, 90, 0.11);
+  border: 1px solid rgba(var(--accent-rgb), 0.55);
+  background: rgba(var(--accent-rgb), 0.11);
   box-shadow:
-    0 0 14px rgba(240, 179, 90, 0.14),
+    0 0 14px rgba(var(--accent-rgb), 0.14),
     inset 0 1px 0 rgba(255, 232, 186, 0.14);
   pointer-events: none;
   z-index: 0;
@@ -841,7 +846,7 @@ button {
 
 .cw-thist-tabs.cw-slide-group .cw-pill-thumb {
   border-radius: 4px;
-  background: rgba(240, 179, 90, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 
 .cw-slide-group > .aura-pill-btn.is-active,
@@ -949,7 +954,7 @@ button {
   padding: 5px 10px;
   border-radius: 6px;
   border: 1px solid var(--hair-2);
-  background: rgba(14, 14, 17, 0.97);
+  background: rgba(var(--panel-rgb), 0.97);
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.62);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1027,7 +1032,7 @@ button {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(10, 10, 11, 0.76);
+  background: rgba(var(--base-rgb), 0.76);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--hair);
@@ -1047,8 +1052,8 @@ button {
   padding: 7px 16px;
   font-size: 12px;
   color: var(--text-secondary);
-  border-bottom: 1px solid rgba(240, 179, 90, 0.24);
-  background: rgba(240, 179, 90, 0.08);
+  border-bottom: 1px solid rgba(var(--accent-rgb), 0.24);
+  background: rgba(var(--accent-rgb), 0.08);
 }
 
 .aura-conn-banner.is-bad {
@@ -1063,7 +1068,7 @@ button {
   right: 0;
   bottom: -1px;
   height: 1px;
-  background: linear-gradient(90deg, rgba(240, 179, 90, 0.35), var(--gold), var(--ember));
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.35), var(--gold), var(--ember));
   opacity: 0.62;
   transform-origin: left center;
   transform: scaleX(0);
@@ -1115,13 +1120,13 @@ button {
   height: 21px;
   color: var(--gold);
   flex-shrink: 0;
-  filter: drop-shadow(0 0 5px rgba(240, 179, 90, 0.22));
+  filter: drop-shadow(0 0 5px rgba(var(--accent-rgb), 0.22));
   transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), filter 0.35s ease;
 }
 
 .aura-brand:hover .aura-brand-mark {
   transform: scale(1.07);
-  filter: drop-shadow(0 0 9px rgba(240, 179, 90, 0.42));
+  filter: drop-shadow(0 0 9px rgba(var(--accent-rgb), 0.42));
 }
 
 .aura-nav {
@@ -1139,9 +1144,9 @@ button {
   transform-origin: left center;
   will-change: transform;
   border-radius: 6px;
-  background: rgba(240, 179, 90, 0.13);
-  border: 1px solid rgba(240, 179, 90, 0.28);
-  box-shadow: 0 1px 12px rgba(240, 179, 90, 0.12), inset 0 1px 0 rgba(255, 240, 200, 0.14);
+  background: rgba(var(--accent-rgb), 0.13);
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  box-shadow: 0 1px 12px rgba(var(--accent-rgb), 0.12), inset 0 1px 0 rgba(255, 240, 200, 0.14);
   pointer-events: none;
   opacity: 0;
   z-index: 0;
@@ -1175,7 +1180,7 @@ button {
 @media (hover: hover) and (pointer: fine) {
   .aura-nav-link:hover:not(.is-active) {
     color: var(--text);
-    background-color: rgba(238, 233, 223, 0.05);
+    background-color: rgba(var(--ink-rgb), 0.05);
   }
 }
 
@@ -1185,7 +1190,7 @@ button {
 }
 
 .aura-nav-link:focus-visible {
-  outline: 1px solid rgba(240, 179, 90, 0.7);
+  outline: 1px solid rgba(var(--accent-rgb), 0.7);
   outline-offset: -2px;
 }
 
@@ -1197,8 +1202,8 @@ button {
   height: 30px;
   padding: 0 3px;
   border-radius: 99px;
-  border: 1px solid rgba(238, 233, 223, 0.13);
-  background: linear-gradient(180deg, rgba(22, 20, 18, 0.76) 0%, rgba(12, 12, 14, 0.82) 100%);
+  border: 1px solid rgba(var(--ink-rgb), 0.13);
+  background: linear-gradient(180deg, rgba(var(--panel-rgb), 0.76) 0%, rgba(var(--panel-rgb), 0.82) 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.065),
     0 2px 10px rgba(0, 0, 0, 0.28);
@@ -1223,7 +1228,7 @@ button {
 }
 
 .aura-hdr-seg.is-open {
-  background: rgba(238, 233, 223, 0.065);
+  background: rgba(var(--ink-rgb), 0.065);
   color: var(--text);
 }
 
@@ -1253,20 +1258,20 @@ button {
 .aura-hdr-value::after { content: attr(data-mask-width); }
 
 .aura-hdr-seg.is-asset.is-open {
-  background: rgba(240, 179, 90, 0.09);
+  background: rgba(var(--accent-rgb), 0.09);
   color: #f9d592;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .aura-hdr-dock:hover { border-color: rgba(240, 179, 90, 0.3); }
+  .aura-hdr-dock:hover { border-color: rgba(var(--accent-rgb), 0.3); }
 
   .aura-hdr-seg:hover {
-    background: rgba(238, 233, 223, 0.065);
+    background: rgba(var(--ink-rgb), 0.065);
     color: var(--text);
   }
 
   .aura-hdr-seg.is-asset:hover {
-    background: rgba(240, 179, 90, 0.09);
+    background: rgba(var(--accent-rgb), 0.09);
     color: #f9d592;
   }
 }
@@ -1296,7 +1301,7 @@ button {
 .aura-hdr-sep {
   width: 1px;
   height: 14px;
-  background: rgba(238, 233, 223, 0.13);
+  background: rgba(var(--ink-rgb), 0.13);
   margin: 0 2px;
   flex-shrink: 0;
 }
@@ -1322,14 +1327,14 @@ button {
 
 .aura-hdr-eye:hover {
   color: var(--gold);
-  background: rgba(240, 179, 90, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 
 .aura-hdr-action {
   height: 30px;
   padding: 0 11px;
   border-radius: 99px;
-  border: 1px solid rgba(238, 233, 223, 0.1);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
   background: transparent;
   color: var(--text-secondary);
   font-size: 12px;
@@ -1342,10 +1347,10 @@ button {
 }
 
 .aura-hdr-action:hover {
-  border-color: rgba(240, 179, 90, 0.45);
+  border-color: rgba(var(--accent-rgb), 0.45);
   color: var(--gold);
-  background: rgba(240, 179, 90, 0.07);
-  box-shadow: 0 0 12px rgba(240, 179, 90, 0.12);
+  background: rgba(var(--accent-rgb), 0.07);
+  box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.12);
 }
 
 .aura-hdr-seg:active,
@@ -1372,7 +1377,7 @@ button {
 
 .aura-dot.is-warn {
   background: var(--warn);
-  box-shadow: 0 0 8px rgba(240, 179, 90, 0.7);
+  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.7);
 }
 
 .aura-dot.is-bad {
@@ -1400,7 +1405,7 @@ button {
   padding: 14px;
   border-radius: 10px;
   border: 1px solid var(--hair-2);
-  background: rgba(14, 14, 16, 0.94);
+  background: rgba(var(--panel-rgb), 0.94);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.62);
@@ -1438,8 +1443,8 @@ button {
 
 .aura-popover-badge.is-warn {
   color: var(--warn);
-  background: rgba(240, 179, 90, 0.1);
-  border-color: rgba(240, 179, 90, 0.28);
+  background: rgba(var(--accent-rgb), 0.1);
+  border-color: rgba(var(--accent-rgb), 0.28);
 }
 
 .aura-popover-badge.is-bad {
@@ -1456,7 +1461,7 @@ button {
 
 .aura-popover-eye {
   border: 1px solid var(--hair);
-  background: rgba(238, 233, 223, 0.03);
+  background: rgba(var(--ink-rgb), 0.03);
   color: var(--text-secondary);
   border-radius: 5px;
   padding: 2px 7px;
@@ -1468,7 +1473,7 @@ button {
 }
 
 .aura-popover-eye:hover {
-  border-color: rgba(240, 179, 90, 0.45);
+  border-color: rgba(var(--accent-rgb), 0.45);
   color: var(--gold);
 }
 
@@ -1483,7 +1488,7 @@ button {
   padding: 8px 10px;
   border-radius: 6px;
   border: 1px solid var(--hair);
-  background: rgba(238, 233, 223, 0.02);
+  background: rgba(var(--ink-rgb), 0.02);
 }
 
 .aura-popover-k {
@@ -1529,7 +1534,7 @@ button {
 }
 
 .aura-popover-item:hover {
-  background: rgba(240, 179, 90, 0.08);
+  background: rgba(var(--accent-rgb), 0.08);
 }
 
 .aura-popover-item-name {
@@ -1642,8 +1647,8 @@ button {
   transform: translate(-50%, -100%);
   padding: 6px 10px;
   border-radius: 7px;
-  border: 1px solid rgba(240, 179, 90, 0.34);
-  background: rgba(11, 11, 13, 0.92);
+  border: 1px solid rgba(var(--accent-rgb), 0.34);
+  background: rgba(var(--panel-rgb), 0.92);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52);
@@ -1754,7 +1759,7 @@ button {
   font-weight: 300;
   letter-spacing: -0.04em;
   color: var(--text);
-  text-shadow: 0 0 36px rgba(240, 179, 90, 0.16);
+  text-shadow: 0 0 36px rgba(var(--accent-rgb), 0.16);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -2015,7 +2020,7 @@ button {
   position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(340px, 1.85fr);
-  background: linear-gradient(90deg, rgba(10, 10, 11, 0.46) 0%, rgba(10, 10, 11, 0.16) 100%);
+  background: linear-gradient(90deg, rgba(var(--base-rgb), 0.46) 0%, rgba(var(--base-rgb), 0.16) 100%);
 }
 
 .cw-metrics-strip::before,
@@ -2027,9 +2032,9 @@ button {
   height: 1px;
   background: linear-gradient(
     90deg,
-    rgba(238, 233, 223, 0.22) 0%,
-    rgba(238, 233, 223, 0.11) 68%,
-    rgba(238, 233, 223, 0.02) 100%
+    rgba(var(--ink-rgb), 0.22) 0%,
+    rgba(var(--ink-rgb), 0.11) 68%,
+    rgba(var(--ink-rgb), 0.02) 100%
   );
   pointer-events: none;
 }
@@ -2056,9 +2061,9 @@ button {
   border-left: 1px solid transparent;
   border-image: linear-gradient(
       180deg,
-      rgba(238, 233, 223, 0.03),
-      rgba(238, 233, 223, 0.14) 50%,
-      rgba(238, 233, 223, 0.03)
+      rgba(var(--ink-rgb), 0.03),
+      rgba(var(--ink-rgb), 0.14) 50%,
+      rgba(var(--ink-rgb), 0.03)
     )
     1;
 }
@@ -2155,7 +2160,7 @@ button {
   padding: 0 9px;
   border-radius: 4px;
   border: 1px solid var(--hair);
-  background: rgba(10, 10, 11, 0.42);
+  background: rgba(var(--base-rgb), 0.42);
   color: var(--text-secondary);
   font-size: 11.5px;
   display: inline-flex;
@@ -2168,14 +2173,14 @@ button {
   .cw-region-tag:hover {
     border-color: var(--hair-2);
     color: var(--text);
-    background: rgba(238, 233, 223, 0.05);
+    background: rgba(var(--ink-rgb), 0.05);
   }
 }
 
 .cw-region-tag.is-active {
-  border-color: rgba(240, 179, 90, 0.55);
+  border-color: rgba(var(--accent-rgb), 0.55);
   color: var(--gold);
-  background: rgba(240, 179, 90, 0.09);
+  background: rgba(var(--accent-rgb), 0.09);
 }
 
 .cw-region-n {
@@ -2255,9 +2260,9 @@ button {
 }
 
 .aura-pill-btn.is-active {
-  border-color: rgba(240, 179, 90, 0.55);
+  border-color: rgba(var(--accent-rgb), 0.55);
   color: var(--gold);
-  background: rgba(240, 179, 90, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 
 .aura-pill-count {
@@ -2358,7 +2363,7 @@ button {
 
 .aura-search-clear:hover {
   color: var(--gold);
-  background: rgba(240, 179, 90, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 
 .aura-search-input::placeholder {
@@ -2366,9 +2371,9 @@ button {
 }
 
 .aura-search-input:focus {
-  border-color: rgba(240, 179, 90, 0.55);
-  background: rgba(16, 15, 14, 0.85);
-  box-shadow: 0 0 0 2px rgba(240, 179, 90, 0.1);
+  border-color: rgba(var(--accent-rgb), 0.55);
+  background: rgba(var(--panel-rgb), 0.85);
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.1);
 }
 
 .aura-search-kbd {
@@ -2376,8 +2381,8 @@ button {
   right: 8px;
   padding: 1px 5px;
   border-radius: 4px;
-  border: 1px solid rgba(238, 233, 223, 0.14);
-  background: rgba(238, 233, 223, 0.04);
+  border: 1px solid rgba(var(--ink-rgb), 0.14);
+  background: rgba(var(--ink-rgb), 0.04);
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1.4;
@@ -2408,8 +2413,8 @@ button {
   width: 28px;
   height: 26px;
   border-radius: 4px;
-  background: rgba(240, 179, 90, 0.16);
-  border: 1px solid rgba(240, 179, 90, 0.34);
+  background: rgba(var(--accent-rgb), 0.16);
+  border: 1px solid rgba(var(--accent-rgb), 0.34);
   pointer-events: none;
   transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -2470,14 +2475,14 @@ button {
 }
 
 .ti-select-wrap.is-open .ti-select-trigger {
-  border-color: rgba(240, 179, 90, 0.5);
+  border-color: rgba(var(--accent-rgb), 0.5);
   color: var(--text);
   background: var(--surface-hover);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .ti-select-trigger:hover {
-    border-color: rgba(240, 179, 90, 0.5);
+    border-color: rgba(var(--accent-rgb), 0.5);
     color: var(--text);
     background: var(--surface-hover);
   }
@@ -2533,7 +2538,7 @@ button {
   padding: 5px;
   border-radius: 8px;
   border: 1px solid var(--hair-2);
-  background: rgba(14, 14, 16, 0.96);
+  background: rgba(var(--panel-rgb), 0.96);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 16px 38px rgba(0, 0, 0, 0.65);
@@ -2600,7 +2605,7 @@ button {
 }
 
 .ti-select-item.is-highlighted {
-  background: rgba(238, 233, 223, 0.06);
+  background: rgba(var(--ink-rgb), 0.06);
   color: var(--text);
   padding-left: 14px;
 }
@@ -2613,7 +2618,7 @@ button {
 
 .ti-select-item.is-selected {
   color: var(--gold);
-  background: rgba(240, 179, 90, 0.09);
+  background: rgba(var(--accent-rgb), 0.09);
 }
 
 .ti-select-item.is-highlighted {
@@ -2708,8 +2713,8 @@ button {
 
 .aura-card:hover .cw-signal-orb,
 .cw-signal-row:hover .cw-signal-orb {
-  border-color: rgba(240, 179, 90, 0.6);
-  box-shadow: 0 0 14px rgba(240, 179, 90, 0.22);
+  border-color: rgba(var(--accent-rgb), 0.6);
+  box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.22);
 }
 
 .aura-card:hover .cw-signal-orb::after,
@@ -2721,7 +2726,7 @@ button {
 .aura-card:hover .cw-signal-orb:not(.is-off) .cw-signal-core,
 .cw-signal-row:hover .cw-signal-orb:not(.is-off) .cw-signal-core {
   background: var(--gold);
-  box-shadow: 0 0 10px rgba(240, 179, 90, 0.85);
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.85);
   transform: scale(1.12);
 }
 
@@ -2743,9 +2748,9 @@ button {
   gap: 12px;
   padding: 16px 17px 14px;
   border-radius: 10px;
-  border: 1px solid rgba(238, 233, 223, 0.095);
+  border: 1px solid rgba(var(--ink-rgb), 0.095);
   background: var(--surface);
-  box-shadow: inset 0 1px 0 rgba(238, 233, 223, 0.06);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.06);
   overflow: hidden;
   contain: layout style;
   cursor: pointer;
@@ -2788,7 +2793,7 @@ button {
   transform: translate(calc(var(--dx, 0px) - 50%), calc(var(--dy, 0px) - 50%));
   background: radial-gradient(
     280px circle,
-    rgba(240, 179, 90, 0.13),
+    rgba(var(--accent-rgb), 0.13),
     rgba(255, 138, 61, 0.04) 42%,
     transparent 72%
   );
@@ -2805,7 +2810,7 @@ button {
   transform: translateX(calc(var(--dx, 0px) - 50%));
   background: radial-gradient(
     180px circle at 50% 0px,
-    rgba(240, 179, 90, 0.95),
+    rgba(var(--accent-rgb), 0.95),
     rgba(255, 138, 61, 0.25) 55%,
     transparent 100%
   );
@@ -2814,30 +2819,30 @@ button {
 @media (hover: hover) and (pointer: fine) {
   .aura-card:hover {
     transform: translateY(-2px);
-    border-color: rgba(240, 179, 90, 0.45);
+    border-color: rgba(var(--accent-rgb), 0.45);
     background: var(--surface-hover);
     box-shadow:
       0 14px 36px rgba(0, 0, 0, 0.48),
-      0 0 0 1px rgba(240, 179, 90, 0.1);
+      0 0 0 1px rgba(var(--accent-rgb), 0.1);
   }
 }
 
 .aura-card:focus-visible {
-  border-color: rgba(240, 179, 90, 0.45);
+  border-color: rgba(var(--accent-rgb), 0.45);
   background: var(--surface-hover);
   box-shadow:
     0 14px 36px rgba(0, 0, 0, 0.48),
-    0 0 0 1px rgba(240, 179, 90, 0.1);
+    0 0 0 1px rgba(var(--accent-rgb), 0.1);
 }
 
 .aura-card:active {
-  border-color: rgba(240, 179, 90, 0.72);
+  border-color: rgba(var(--accent-rgb), 0.72);
   background: var(--surface-hover);
   transition-duration: 0.1s;
 }
 
 .aura-card:active .cw-signal-orb {
-  box-shadow: 0 0 20px rgba(240, 179, 90, 0.52);
+  box-shadow: 0 0 20px rgba(var(--accent-rgb), 0.52);
 }
 
 .aura-card:hover .aura-card-light::before,
@@ -2977,7 +2982,7 @@ button {
   position: relative;
   width: 100%;
   border-radius: 99px;
-  background: rgba(238, 233, 223, 0.085);
+  background: rgba(var(--ink-rgb), 0.085);
   box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.045);
   overflow: visible;
   contain: layout style;
@@ -2998,8 +3003,8 @@ button {
     90deg,
     transparent 0,
     transparent calc(10% - 1px),
-    rgba(10, 10, 11, 0.52) calc(10% - 1px),
-    rgba(10, 10, 11, 0.52) 10%
+    rgba(var(--base-rgb), 0.52) calc(10% - 1px),
+    rgba(var(--base-rgb), 0.52) 10%
   );
   opacity: 0.72;
 }
@@ -3059,8 +3064,8 @@ button {
 
 .aura-fluid-fill.is-gold {
   color: var(--gold);
-  background: linear-gradient(90deg, rgba(240, 179, 90, 0.42) 0%, #f0b35a 78%, #ffd796 100%);
-  box-shadow: 0 0 8px rgba(240, 179, 90, 0.34);
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.42) 0%, #f0b35a 78%, #ffd796 100%);
+  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.34);
 }
 
 .aura-fluid-fill.is-ice {
@@ -3096,9 +3101,9 @@ button {
   justify-content: space-between;
   gap: 4px 10px;
   padding: 8px 2px;
-  border-top: 1px dashed rgba(238, 233, 223, 0.095);
-  border-bottom: 1px dashed rgba(238, 233, 223, 0.095);
-  background: linear-gradient(90deg, rgba(240, 179, 90, 0.025) 0%, transparent 65%);
+  border-top: 1px dashed rgba(var(--ink-rgb), 0.095);
+  border-bottom: 1px dashed rgba(var(--ink-rgb), 0.095);
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.025) 0%, transparent 65%);
   font-family: var(--font-mono);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
@@ -3160,16 +3165,16 @@ button {
   padding: 2px 7px;
   border-radius: 4px;
   border: 1px solid var(--hair);
-  background: rgba(238, 233, 223, 0.025);
+  background: rgba(var(--ink-rgb), 0.025);
   color: var(--text-secondary);
   font-size: 10.5px;
   line-height: 1.4;
 }
 
 .aura-card-tag.is-gold {
-  border-color: rgba(240, 179, 90, 0.35);
+  border-color: rgba(var(--accent-rgb), 0.35);
   color: var(--gold);
-  background: rgba(240, 179, 90, 0.07);
+  background: rgba(var(--accent-rgb), 0.07);
 }
 
 /* Quota Track */
@@ -3200,7 +3205,7 @@ button {
 .aura-card-foot {
   margin-top: auto;
   padding-top: 7px;
-  border-top: 1px solid rgba(238, 233, 223, 0.075);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.075);
 }
 
 .aura-nq-cell.tone-good {
@@ -3300,7 +3305,7 @@ button {
 
 .aura-table td {
   padding: 11px 14px;
-  border-bottom: 1px solid rgba(238, 233, 223, 0.06);
+  border-bottom: 1px solid rgba(var(--ink-rgb), 0.06);
   white-space: nowrap;
 }
 
@@ -3314,24 +3319,24 @@ button {
 }
 
 .cw-signal-row:hover {
-  background: rgba(240, 179, 90, 0.055);
+  background: rgba(var(--accent-rgb), 0.055);
 }
 
 .aura-col-sticky {
   position: sticky;
   left: 0;
-  background: #0c0c0e;
+  background: var(--opaque-panel, #0c0c0e);
   z-index: 3;
   box-shadow: 6px 0 12px -4px rgba(0, 0, 0, 0.72);
 }
 
 .aura-table thead .aura-col-sticky {
-  background: #101013;
+  background: var(--opaque-panel, #101013);
   z-index: 5;
 }
 
 .cw-signal-row:hover .aura-col-sticky {
-  background: #171411;
+  background: var(--opaque-panel, #171411);
   box-shadow: inset 2px 0 0 var(--gold), 6px 0 12px -4px rgba(0, 0, 0, 0.72);
 }
 
@@ -3405,7 +3410,7 @@ button {
   border-radius: 3px;
   font-size: 9.5px;
   color: var(--text-muted);
-  background: rgba(238, 233, 223, 0.05);
+  background: rgba(var(--ink-rgb), 0.05);
   border: 1px solid var(--hair-soft);
 }
 
@@ -3444,9 +3449,9 @@ button {
 .aura-panel {
   position: relative;
   border-radius: 10px;
-  border: 1px solid rgba(238, 233, 223, 0.095);
+  border: 1px solid rgba(var(--ink-rgb), 0.095);
   background: var(--surface-panel);
-  box-shadow: inset 0 1px 0 rgba(238, 233, 223, 0.075);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.075);
   padding: 20px 22px;
   display: flex;
   flex-direction: column;
@@ -3470,8 +3475,8 @@ button {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(240, 179, 90, 0.34) 32%,
-    rgba(238, 233, 223, 0.22) 68%,
+    rgba(var(--accent-rgb), 0.34) 32%,
+    rgba(var(--ink-rgb), 0.22) 68%,
     transparent 100%
   );
   pointer-events: none;
@@ -3533,8 +3538,8 @@ button {
 .aura-detail-val-badge {
   padding: 3px 9px;
   border-radius: 99px;
-  border: 1px solid rgba(240, 179, 90, 0.28);
-  background: rgba(240, 179, 90, 0.065);
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  background: rgba(var(--accent-rgb), 0.065);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 500;
@@ -3575,8 +3580,8 @@ button {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0;
   border-radius: 8px;
-  border: 1px solid rgba(238, 233, 223, 0.09);
-  background: rgba(11, 11, 13, 0.88);
+  border: 1px solid rgba(var(--ink-rgb), 0.09);
+  background: rgba(var(--panel-rgb), 0.88);
   overflow: hidden;
 }
 
@@ -3587,8 +3592,8 @@ button {
 .aura-kv-item {
   padding: 12px 14px;
   border-radius: 7px;
-  border: 1px solid rgba(238, 233, 223, 0.085);
-  background: rgba(12, 12, 14, 0.86);
+  border: 1px solid rgba(var(--ink-rgb), 0.085);
+  background: rgba(var(--panel-rgb), 0.86);
   min-width: 0;
   transition: background 0.18s ease;
 }
@@ -3599,12 +3604,12 @@ button {
   padding: 13px 15px;
   background: transparent;
   box-shadow:
-    inset -1px 0 0 rgba(238, 233, 223, 0.075),
-    inset 0 -1px 0 rgba(238, 233, 223, 0.075);
+    inset -1px 0 0 rgba(var(--ink-rgb), 0.075),
+    inset 0 -1px 0 rgba(var(--ink-rgb), 0.075);
 }
 
 .aura-kv-grid > .aura-kv-item:hover {
-  background: rgba(240, 179, 90, 0.04);
+  background: rgba(var(--accent-rgb), 0.04);
 }
 
 .aura-kv-k {
@@ -3666,8 +3671,8 @@ button {
   width: 24px;
   height: 24px;
   border-radius: 6px;
-  border: 1px solid rgba(238, 233, 223, 0.1);
-  background: rgba(238, 233, 223, 0.03);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: rgba(var(--ink-rgb), 0.03);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3742,7 +3747,7 @@ button {
   padding: 5px 10px;
   border-radius: 6px;
   border: 1px solid var(--hair);
-  background: rgba(238, 233, 223, 0.025);
+  background: rgba(var(--ink-rgb), 0.025);
   font-size: 12px;
   display: inline-flex;
   align-items: center;
@@ -3756,9 +3761,9 @@ button {
   position: relative;
   padding: 13px 15px 11px;
   border-radius: 8px;
-  border: 1px solid rgba(238, 233, 223, 0.085);
-  background: linear-gradient(180deg, rgba(16, 15, 14, 0.42) 0%, rgba(10, 10, 11, 0.68) 100%);
-  box-shadow: inset 0 1px 0 rgba(238, 233, 223, 0.055);
+  border: 1px solid rgba(var(--ink-rgb), 0.085);
+  background: linear-gradient(180deg, rgba(var(--panel-rgb), 0.42) 0%, rgba(var(--base-rgb), 0.68) 100%);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.055);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -3839,14 +3844,14 @@ button {
   left: 2px;
   padding: 1px 4px;
   border-radius: 3px;
-  background: rgba(10, 10, 11, 0.58);
+  background: rgba(var(--base-rgb), 0.58);
   font-family: var(--font-mono);
   font-size: 9px;
   letter-spacing: 0.04em;
   color: rgba(184, 178, 166, 0.66);
   text-shadow:
-    0 1px 4px rgba(10, 10, 11, 0.96),
-    0 0 8px rgba(10, 10, 11, 0.92);
+    0 1px 4px rgba(var(--base-rgb), 0.96),
+    0 0 8px rgba(var(--base-rgb), 0.92);
   pointer-events: none;
   z-index: 2;
   line-height: 1;
@@ -3896,7 +3901,7 @@ button {
   padding: 7px 10px;
   border-radius: 6px;
   border: 1px solid var(--hair-2);
-  background: rgba(12, 12, 14, 0.94);
+  background: rgba(var(--panel-rgb), 0.94);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   font-family: var(--font-mono);
@@ -3968,7 +3973,7 @@ button {
 
 .cw-percore-strip {
   padding-top: 12px;
-  border-top: 1px solid rgba(238, 233, 223, 0.075);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.075);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3996,8 +4001,8 @@ button {
   gap: 7px;
   padding: 5px 8px;
   border-radius: 5px;
-  border: 1px solid rgba(238, 233, 223, 0.07);
-  background: rgba(238, 233, 223, 0.02);
+  border: 1px solid rgba(var(--ink-rgb), 0.07);
+  background: rgba(var(--ink-rgb), 0.02);
   font-family: var(--font-mono);
 }
 
@@ -4017,7 +4022,7 @@ button {
 
 .cw-thist-box {
   padding-top: 12px;
-  border-top: 1px solid rgba(238, 233, 223, 0.075);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.075);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -4055,9 +4060,9 @@ button {
 }
 
 .cw-mini-tab.is-active {
-  border-color: rgba(240, 179, 90, 0.5);
+  border-color: rgba(var(--accent-rgb), 0.5);
   color: var(--gold);
-  background: rgba(240, 179, 90, 0.09);
+  background: rgba(var(--accent-rgb), 0.09);
 }
 
 .cw-thist-wrap {
@@ -4127,7 +4132,7 @@ button {
     margin-bottom: 0;
     border-radius: 6px;
     border: 1px solid var(--hair-soft);
-    background: rgba(238, 233, 223, 0.03);
+    background: rgba(var(--ink-rgb), 0.03);
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -4143,7 +4148,7 @@ button {
 
   .cw-thist-mob-readout.is-active {
     opacity: 1;
-    border-color: rgba(240, 179, 90, 0.28);
+    border-color: rgba(var(--accent-rgb), 0.28);
   }
 }
 
@@ -4194,7 +4199,7 @@ button {
 }
 
 .cw-thist-col.is-cur .cw-thist-bar {
-  box-shadow: 0 0 8px rgba(240, 179, 90, 0.35);
+  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.35);
 }
 
 .cw-thist-out {
@@ -4205,7 +4210,7 @@ button {
 
 .cw-thist-in {
   width: 100%;
-  background: linear-gradient(180deg, var(--gold) 0%, rgba(240, 179, 90, 0.55) 100%);
+  background: linear-gradient(180deg, var(--gold) 0%, rgba(var(--accent-rgb), 0.55) 100%);
   transition: height 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -4216,7 +4221,7 @@ button {
   flex-direction: column;
   gap: 7px;
   padding-top: 12px;
-  border-top: 1px solid rgba(238, 233, 223, 0.075);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.075);
 }
 
 .aura-nq-fleet-meta {
@@ -4266,7 +4271,7 @@ button {
 .aura-nq-fleet-bar {
   flex: 1;
   border-radius: 2px;
-  background: rgba(238, 233, 223, 0.1);
+  background: rgba(var(--ink-rgb), 0.1);
   transition:
     background 0.32s ease,
     transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
@@ -4285,7 +4290,7 @@ button {
 }
 
 .aura-nq-fleet-bar.is-warn {
-  background: rgba(240, 179, 90, 0.78);
+  background: rgba(var(--accent-rgb), 0.78);
 }
 
 .aura-nq-fleet-bar.is-bad {
@@ -4401,7 +4406,7 @@ button {
 .aura-nq-chk.is-checked::before {
   border-color: var(--gold);
   background: var(--gold);
-  box-shadow: 0 0 8px rgba(240, 179, 90, 0.45);
+  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.45);
 }
 
 .aura-nq-compare-label {
@@ -4534,18 +4539,18 @@ button {
 }
 
 .aura-nq-row {
-  border-bottom: 1px solid rgba(238, 233, 223, 0.06);
+  border-bottom: 1px solid rgba(var(--ink-rgb), 0.06);
   cursor: pointer;
   transition: background 0.18s ease;
 }
 
 .aura-nq-row.is-open {
-  background: rgba(240, 179, 90, 0.06);
+  background: rgba(var(--accent-rgb), 0.06);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .aura-nq-row:hover {
-    background: rgba(240, 179, 90, 0.06);
+    background: rgba(var(--accent-rgb), 0.06);
   }
 }
 
@@ -4567,31 +4572,31 @@ button {
 }
 
 .aura-tag-chip.is-gold {
-  border-color: rgba(240, 179, 90, 0.42);
+  border-color: rgba(var(--accent-rgb), 0.42);
   color: var(--gold);
-  background: rgba(240, 179, 90, 0.08);
+  background: rgba(var(--accent-rgb), 0.08);
 }
 
 .aura-tag-chip.is-gold:hover {
-  border-color: rgba(240, 179, 90, 0.75);
-  background: rgba(240, 179, 90, 0.14);
+  border-color: rgba(var(--accent-rgb), 0.75);
+  background: rgba(var(--accent-rgb), 0.14);
 }
 
 .aura-nq-sticky {
   position: sticky;
   left: 0;
-  background: #101011;
+  background: var(--opaque-panel, #101011);
   z-index: 2;
   transition: background 0.18s ease;
 }
 
 .aura-nq-row.is-open .aura-nq-sticky {
-  background: #181410;
+  background: var(--opaque-panel, #181410);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .aura-nq-row:hover .aura-nq-sticky {
-    background: #181410;
+    background: var(--opaque-panel, #181410);
   }
 }
 
@@ -4653,8 +4658,8 @@ button {
 .aura-nq-expand {
   padding: 12px 16px 16px;
   border-bottom: 1px solid var(--hair);
-  border-left: 2px solid rgba(240, 179, 90, 0.55);
-  background: rgba(10, 10, 11, 0.72);
+  border-left: 2px solid rgba(var(--accent-rgb), 0.55);
+  background: rgba(var(--base-rgb), 0.72);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -4702,7 +4707,7 @@ button {
   height: 18px;
   border-radius: 4px;
   border: 1px solid var(--hair);
-  background: rgba(238, 233, 223, 0.03);
+  background: rgba(var(--ink-rgb), 0.03);
   color: var(--text-muted);
   display: inline-flex;
   align-items: center;
@@ -4718,16 +4723,16 @@ button {
 
 @media (hover: hover) and (pointer: fine) {
   .aura-nq-exp-btn:hover {
-    border-color: rgba(240, 179, 90, 0.45);
+    border-color: rgba(var(--accent-rgb), 0.45);
     color: var(--gold);
-    background: rgba(240, 179, 90, 0.08);
+    background: rgba(var(--accent-rgb), 0.08);
   }
 }
 
 .aura-nq-exp-btn.is-open {
-  border-color: rgba(240, 179, 90, 0.5);
+  border-color: rgba(var(--accent-rgb), 0.5);
   color: var(--gold);
-  background: rgba(240, 179, 90, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 
 .aura-nq-exp-btn svg {
@@ -4739,13 +4744,13 @@ button {
 }
 
 .aura-nq-cell.is-subcol {
-  background: rgba(240, 179, 90, 0.028);
-  border-left: 1px dashed rgba(240, 179, 90, 0.14);
+  background: rgba(var(--accent-rgb), 0.028);
+  border-left: 1px dashed rgba(var(--accent-rgb), 0.14);
 }
 
 .aura-nq-head .aura-nq-cell.is-subcol {
   color: var(--text-secondary);
-  box-shadow: inset 0 2px 0 rgba(240, 179, 90, 0.42);
+  box-shadow: inset 0 2px 0 rgba(var(--accent-rgb), 0.42);
 }
 
 .aura-nq-cmp-hint {
@@ -4755,8 +4760,8 @@ button {
   gap: 12px;
   padding: 9px 14px;
   border-radius: 8px;
-  border: 1px solid rgba(240, 179, 90, 0.28);
-  background: rgba(240, 179, 90, 0.055);
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  background: rgba(var(--accent-rgb), 0.055);
   font-size: 12px;
   color: var(--text-secondary);
 }
@@ -4794,7 +4799,7 @@ button {
   padding: 5px 10px;
   border-radius: 6px;
   border: 1px solid var(--hair);
-  background: rgba(238, 233, 223, 0.025);
+  background: rgba(var(--ink-rgb), 0.025);
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--text-secondary);
@@ -4807,8 +4812,8 @@ button {
 
 @media (hover: hover) and (pointer: fine) {
   .aura-nq-target-chip:not(:disabled, .is-active):hover {
-    border-color: rgba(240, 179, 90, 0.42);
-    background: rgba(240, 179, 90, 0.06);
+    border-color: rgba(var(--accent-rgb), 0.42);
+    background: rgba(var(--accent-rgb), 0.06);
     color: var(--text);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
   }
@@ -4834,7 +4839,7 @@ button {
 }
 
 .aura-nq-target-dot:not(.is-active) {
-  background: rgba(238, 233, 223, 0.22);
+  background: rgba(var(--ink-rgb), 0.22);
   opacity: 0.72;
   transform: scale(0.6);
   box-shadow: none;
@@ -4907,20 +4912,20 @@ button {
 }
 
 .aura-nq-target-chip.is-active {
-  border-color: rgba(240, 179, 90, 0.65);
-  background: rgba(240, 179, 90, 0.12);
+  border-color: rgba(var(--accent-rgb), 0.65);
+  background: rgba(var(--accent-rgb), 0.12);
   color: var(--text);
 }
 
 .aura-nq-target-chip.is-reset {
-  border-color: rgba(240, 179, 90, 0.35);
+  border-color: rgba(var(--accent-rgb), 0.35);
   color: var(--gold);
-  background: rgba(240, 179, 90, 0.06);
+  background: rgba(var(--accent-rgb), 0.06);
 }
 
 .aura-nq-target-chip:not(:disabled):active {
-  border-color: rgba(240, 179, 90, 0.65);
-  background: rgba(240, 179, 90, 0.17);
+  border-color: rgba(var(--accent-rgb), 0.65);
+  background: rgba(var(--accent-rgb), 0.17);
 }
 
 .aura-nq-target-name {
@@ -4976,8 +4981,8 @@ button {
   gap: 8px 22px;
   padding: 9px 12px;
   border-radius: 7px;
-  border: 1px solid rgba(238, 233, 223, 0.075);
-  background: rgba(238, 233, 223, 0.02);
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: rgba(var(--ink-rgb), 0.02);
   font-family: var(--font-mono);
   font-size: 11.5px;
 }
@@ -5044,7 +5049,7 @@ button {
   padding: 14px 12px;
   border-radius: 7px;
   border: 1px dashed var(--hair);
-  background: rgba(238, 233, 223, 0.015);
+  background: rgba(var(--ink-rgb), 0.015);
   font-size: 12px;
   text-align: center;
 }
@@ -5058,7 +5063,7 @@ button {
   padding: 4px 10px;
   border-radius: 5px;
   border: 1px solid var(--hair);
-  background: rgba(238, 233, 223, 0.02);
+  background: rgba(var(--ink-rgb), 0.02);
   font-size: 11.5px;
   line-height: 1.4;
 }
@@ -5083,8 +5088,8 @@ button {
 }
 
 .aura-ip-sig.is-caution {
-  border-color: rgba(240, 179, 90, 0.34);
-  background: rgba(240, 179, 90, 0.06);
+  border-color: rgba(var(--accent-rgb), 0.34);
+  background: rgba(var(--accent-rgb), 0.06);
 }
 
 .aura-ip-sig.is-caution .aura-ip-sig-k {
@@ -5092,8 +5097,8 @@ button {
 }
 
 .aura-ip-sig.is-safe {
-  border-color: rgba(238, 233, 223, 0.08);
-  background: rgba(238, 233, 223, 0.015);
+  border-color: rgba(var(--ink-rgb), 0.08);
+  background: rgba(var(--ink-rgb), 0.015);
   opacity: 0.72;
 }
 
@@ -5116,7 +5121,7 @@ button {
   gap: 6px;
   padding-top: 12px;
   margin-top: 2px;
-  border-top: 1px dashed rgba(238, 233, 223, 0.095);
+  border-top: 1px dashed rgba(var(--ink-rgb), 0.095);
   font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
@@ -5134,8 +5139,8 @@ button {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border-radius: 8px;
-  border: 1px solid rgba(238, 233, 223, 0.085);
-  background: rgba(238, 233, 223, 0.015);
+  border: 1px solid rgba(var(--ink-rgb), 0.085);
+  background: rgba(var(--ink-rgb), 0.015);
   overflow: hidden;
 }
 
@@ -5150,13 +5155,13 @@ button {
   gap: 5px;
   padding: 10px 13px;
   box-shadow:
-    inset -1px 0 0 rgba(238, 233, 223, 0.065),
-    inset 0 -1px 0 rgba(238, 233, 223, 0.065);
+    inset -1px 0 0 rgba(var(--ink-rgb), 0.065),
+    inset 0 -1px 0 rgba(var(--ink-rgb), 0.065);
   transition: background 0.16s ease, opacity 0.16s ease;
 }
 
 .aura-stream-card:hover {
-  background: rgba(240, 179, 90, 0.045);
+  background: rgba(var(--accent-rgb), 0.045);
   opacity: 1;
 }
 
@@ -5198,7 +5203,7 @@ button {
 
 .aura-stream-dot.is-partial {
   background: var(--warn);
-  box-shadow: 0 0 6px rgba(240, 179, 90, 0.55);
+  box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.55);
 }
 
 .aura-stream-dot.is-no {
@@ -5220,7 +5225,7 @@ button {
   height: 4px;
   border-radius: 50%;
   background: var(--gold);
-  box-shadow: 0 0 5px rgba(240, 179, 90, 0.75);
+  box-shadow: 0 0 5px rgba(var(--accent-rgb), 0.75);
   flex-shrink: 0;
 }
 
@@ -5260,7 +5265,7 @@ button {
   font-size: 10.5px;
   color: var(--text-muted);
   padding-top: 4px;
-  border-top: 1px dashed rgba(238, 233, 223, 0.08);
+  border-top: 1px dashed rgba(var(--ink-rgb), 0.08);
 }
 
 .aura-stream-arrow {
@@ -5312,7 +5317,7 @@ button {
 
 .aura-svc-orb.degraded {
   background: var(--gold);
-  box-shadow: 0 0 0 4px rgba(240, 179, 90, 0.16), 0 0 12px rgba(240, 179, 90, 0.55);
+  box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.16), 0 0 12px rgba(var(--accent-rgb), 0.55);
 }
 
 .aura-svc-orb.down {
@@ -5455,7 +5460,7 @@ button {
 
 @media (hover: hover) and (pointer: fine) {
   .aura-svc-row:has(.aura-svc-row-link:hover) {
-    background: rgba(240, 179, 90, 0.04);
+    background: rgba(var(--accent-rgb), 0.04);
   }
 
   .aura-svc-row:has(.aura-svc-row-link:hover) .aura-svc-chev {
@@ -5506,7 +5511,7 @@ button {
   width: 7px;
   height: 7px;
   border-radius: 2px;
-  background: rgba(238, 233, 223, 0.14);
+  background: rgba(var(--ink-rgb), 0.14);
 }
 
 .aura-svc-legend-dot.operational {
@@ -5514,7 +5519,7 @@ button {
 }
 
 .aura-svc-legend-dot.degraded {
-  background: rgba(240, 179, 90, 0.88);
+  background: rgba(var(--accent-rgb), 0.88);
 }
 
 .aura-svc-legend-dot.down {
@@ -5609,7 +5614,7 @@ button {
 
 .uptime-bar {
   border-radius: 2px;
-  background: rgba(238, 233, 223, 0.08);
+  background: rgba(var(--ink-rgb), 0.08);
   transition:
     transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
     filter 0.18s ease,
@@ -5626,7 +5631,7 @@ button {
 }
 
 .uptime-bar.degraded {
-  background: rgba(240, 179, 90, 0.86);
+  background: rgba(var(--accent-rgb), 0.86);
 }
 
 .uptime-bar.down {
@@ -5868,7 +5873,7 @@ button {
   z-index: 2;
   margin-top: auto;
   border-top: 1px solid var(--hair);
-  background: rgba(10, 10, 11, 0.65);
+  background: rgba(var(--base-rgb), 0.65);
 }
 
 .aura-footer-inner {
@@ -5899,7 +5904,7 @@ button {
   height: 5px;
   border-radius: 50%;
   background: var(--gold);
-  box-shadow: 0 0 7px rgba(240, 179, 90, 0.65);
+  box-shadow: 0 0 7px rgba(var(--accent-rgb), 0.65);
   flex-shrink: 0;
 }
 
@@ -6002,7 +6007,7 @@ button {
   }
 
   .aura-header {
-    background: rgba(10, 10, 11, 0.95);
+    background: rgba(var(--base-rgb), 0.95);
   }
 
   .aura-header-inner {
@@ -6044,7 +6049,7 @@ button {
     border: 1px solid var(--hair-soft);
     border-radius: 10px;
     background: rgba(255, 255, 255, 0.028);
-    box-shadow: inset 0 1px 0 rgba(238, 233, 223, 0.04);
+    box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.04);
     gap: 2px;
     overflow-x: auto;
     overflow-y: hidden;
@@ -6374,7 +6379,7 @@ button {
 .aura-popover-metric.is-selectable {
   text-align: left;
   cursor: pointer;
-  border: 1px solid rgba(238, 233, 223, 0.08);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
   transition:
     border-color 0.2s ease,
     background 0.2s ease,
@@ -6390,8 +6395,8 @@ button {
 
 @media (hover: hover) and (pointer: fine) {
   .aura-popover-metric.is-selectable:hover {
-    border-color: rgba(240, 179, 90, 0.35);
-    background: rgba(240, 179, 90, 0.06);
+    border-color: rgba(var(--accent-rgb), 0.35);
+    background: rgba(var(--accent-rgb), 0.06);
   }
 }
 
@@ -6400,8 +6405,8 @@ button {
 }
 
 .aura-popover-metric.is-selectable.is-selected {
-  border-color: rgba(240, 179, 90, 0.5);
-  background: rgba(240, 179, 90, 0.09);
+  border-color: rgba(var(--accent-rgb), 0.5);
+  background: rgba(var(--accent-rgb), 0.09);
 }
 
 .aura-popover-metric.is-selectable.is-empty {
@@ -6413,7 +6418,7 @@ button {
   height: 5px;
   border-radius: 50%;
   background: var(--gold);
-  box-shadow: 0 0 6px rgba(240, 179, 90, 0.7);
+  box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.7);
   flex-shrink: 0;
 }
 
@@ -6476,8 +6481,8 @@ button {
   .aura-pin-btn:hover {
     opacity: 1 !important;
     color: var(--gold);
-    border-color: rgba(240, 179, 90, 0.32);
-    background: rgba(240, 179, 90, 0.08);
+    border-color: rgba(var(--accent-rgb), 0.32);
+    background: rgba(var(--accent-rgb), 0.08);
   }
 }
 
@@ -6488,13 +6493,13 @@ button {
 .aura-pin-btn.is-pinned {
   opacity: 1 !important;
   color: var(--gold);
-  border-color: rgba(240, 179, 90, 0.38);
-  background: rgba(240, 179, 90, 0.11);
+  border-color: rgba(var(--accent-rgb), 0.38);
+  background: rgba(var(--accent-rgb), 0.11);
   transform: scale(1) rotate(0deg);
 }
 
 .aura-card.is-pinned {
-  border-color: rgba(240, 179, 90, 0.28);
+  border-color: rgba(var(--accent-rgb), 0.28);
 }
 
 .aura-card.is-pinned .aura-card-light::after {
@@ -6511,6 +6516,10 @@ button {
 }
 
 .aura-isp-route-badge {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1;
@@ -6519,14 +6528,41 @@ button {
   border-radius: 4px;
   border: 1px solid var(--hair);
   color: var(--text-secondary);
-  background: rgba(238, 233, 223, 0.04);
+  background: rgba(var(--ink-rgb), 0.04);
   white-space: nowrap;
+}
+
+.aura-isp-head .aura-kv-k {
+  min-width: 2em;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .aura-isp-grid .aura-kv-item {
+    padding-inline: 8px;
+  }
+
+  /* Reserve the badge row across carriers only when a route is visible. */
+  .aura-isp-grid:has(.aura-isp-route-badge) .aura-isp-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 17px;
+    justify-items: start;
+    gap: 3px;
+  }
+
+  .aura-isp-route-badge {
+    padding-inline: 4px;
+  }
 }
 
 .aura-isp-route-badge[data-tier="premium"] {
   color: var(--gold);
-  border-color: rgba(240, 179, 90, 0.4);
-  background: rgba(240, 179, 90, 0.1);
+  border-color: rgba(var(--accent-rgb), 0.4);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 
 .aura-isp-route-badge[data-tier="optimized"] {
@@ -6549,8 +6585,8 @@ button {
   font-weight: 600;
   padding: 1.5px 5px;
   border-radius: 3px;
-  border: 1px solid rgba(240, 179, 90, 0.35);
-  background: rgba(240, 179, 90, 0.08);
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
+  background: rgba(var(--accent-rgb), 0.08);
   margin-right: 4px;
 }
 
@@ -6570,7 +6606,7 @@ button {
   padding: 4px 8px;
   border-radius: 5px;
   border: 1px solid var(--hair);
-  background: rgba(238, 233, 223, 0.025);
+  background: rgba(var(--ink-rgb), 0.025);
   color: var(--text-secondary);
   font-size: 11px;
   font-family: var(--font-mono);
@@ -6579,9 +6615,9 @@ button {
 
 @media (hover: hover) and (pointer: fine) {
   .aura-other-disks-toggle:hover {
-    border-color: rgba(240, 179, 90, 0.38);
+    border-color: rgba(var(--accent-rgb), 0.38);
     color: var(--text);
-    background: rgba(240, 179, 90, 0.06);
+    background: rgba(var(--accent-rgb), 0.06);
   }
 }
 
@@ -6592,8 +6628,8 @@ button {
   gap: 5px;
   padding: 8px 10px;
   border-radius: 6px;
-  border: 1px solid rgba(238, 233, 223, 0.075);
-  background: rgba(238, 233, 223, 0.02);
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: rgba(var(--ink-rgb), 0.02);
 }
 
 .aura-other-disk-row {
@@ -6628,8 +6664,8 @@ button {
   gap: 6px;
   padding: 7px 10px;
   border-radius: 6px;
-  border: 1px solid rgba(240, 179, 90, 0.2);
-  background: rgba(240, 179, 90, 0.045);
+  border: 1px solid rgba(var(--accent-rgb), 0.2);
+  background: rgba(var(--accent-rgb), 0.045);
   color: var(--text-secondary);
   font-size: 11.5px;
   line-height: 1.45;
@@ -6647,8 +6683,8 @@ button {
   gap: 6px 10px;
   padding: 7px 10px;
   border-radius: 6px;
-  border: 1px solid rgba(240, 179, 90, 0.18);
-  background: rgba(240, 179, 90, 0.04);
+  border: 1px solid rgba(var(--accent-rgb), 0.18);
+  background: rgba(var(--accent-rgb), 0.04);
   font-size: 11px;
   font-family: var(--font-mono);
 }
@@ -6669,8 +6705,8 @@ button {
   font-weight: 500;
   padding: 1px 5px;
   border-radius: 3px;
-  border: 1px solid rgba(240, 179, 90, 0.3);
-  background: rgba(240, 179, 90, 0.07);
+  border: 1px solid rgba(var(--accent-rgb), 0.3);
+  background: rgba(var(--accent-rgb), 0.07);
   vertical-align: middle;
 }
 
@@ -6706,7 +6742,7 @@ button {
   padding: 2px 7px;
   border-radius: 99px;
   border: 1px solid var(--hair);
-  background: rgba(238, 233, 223, 0.03);
+  background: rgba(var(--ink-rgb), 0.03);
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 600;
@@ -6732,7 +6768,7 @@ button {
   padding: 5px 9px;
   border-radius: 6px;
   border: 1px solid var(--hair-2);
-  background: rgba(12, 12, 14, 0.96);
+  background: rgba(var(--panel-rgb), 0.96);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   font-family: var(--font-mono);
@@ -6769,7 +6805,7 @@ button {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: rgba(238, 233, 223, 0.18);
+  background: rgba(var(--ink-rgb), 0.18);
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
@@ -6778,7 +6814,7 @@ button {
 }
 
 .aura-stream-tl-dot.is-partial {
-  background: rgba(240, 179, 90, 0.85);
+  background: rgba(var(--accent-rgb), 0.85);
 }
 
 .aura-stream-tl-dot.is-no {
@@ -6822,7 +6858,7 @@ button {
   outline: 1.5px solid var(--gold);
   outline-offset: 1px;
   transform: scaleY(1.36);
-  box-shadow: 0 0 12px rgba(240, 179, 90, 0.62);
+  box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.62);
   z-index: 2;
 }
 
@@ -6839,8 +6875,8 @@ button {
   gap: 8px 12px;
   padding: 7px 10px;
   border-radius: 6px;
-  border: 1px solid rgba(240, 179, 90, 0.32);
-  background: rgba(240, 179, 90, 0.065);
+  border: 1px solid rgba(var(--accent-rgb), 0.32);
+  background: rgba(var(--accent-rgb), 0.065);
   font-size: 11.5px;
   font-family: var(--font-mono);
 }
@@ -6867,7 +6903,7 @@ button {
   height: 24px;
   border-radius: 4px;
   border: 1px solid var(--hair);
-  background: rgba(14, 14, 16, 0.65);
+  background: rgba(var(--panel-rgb), 0.65);
   color: var(--text-secondary);
   font-family: var(--font-sans);
   font-size: 11px;
@@ -6881,7 +6917,7 @@ button {
 .aura-nq-slot-exit {
   padding: 0 9px;
   color: var(--gold);
-  border-color: rgba(240, 179, 90, 0.36);
+  border-color: rgba(var(--accent-rgb), 0.36);
 }
 
 .aura-nq-slot-btn:disabled {
@@ -6892,9 +6928,9 @@ button {
 @media (hover: hover) and (pointer: fine) {
   .aura-nq-slot-btn:not(:disabled):hover,
   .aura-nq-slot-exit:hover {
-    border-color: rgba(240, 179, 90, 0.6);
+    border-color: rgba(var(--accent-rgb), 0.6);
     color: var(--text);
-    background: rgba(240, 179, 90, 0.12);
+    background: rgba(var(--accent-rgb), 0.12);
   }
 }
 
@@ -6925,15 +6961,15 @@ button {
 @media (hover: hover) and (pointer: fine) {
   .aura-nq-rank-btn:hover {
     color: var(--gold);
-    border-color: rgba(240, 179, 90, 0.35);
-    background: rgba(240, 179, 90, 0.08);
+    border-color: rgba(var(--accent-rgb), 0.35);
+    background: rgba(var(--accent-rgb), 0.08);
   }
 }
 
 .aura-nq-rank-btn.is-active {
   color: var(--gold);
-  border-color: rgba(240, 179, 90, 0.55);
-  background: rgba(240, 179, 90, 0.14);
+  border-color: rgba(var(--accent-rgb), 0.55);
+  background: rgba(var(--accent-rgb), 0.14);
 }
 
 .aura-nq-rank-btn:active {
@@ -6962,8 +6998,8 @@ button {
   width: 100%;
   padding: 7px 10px;
   border-radius: 6px;
-  border: 1px solid rgba(238, 233, 223, 0.075);
-  background: rgba(238, 233, 223, 0.02);
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: rgba(var(--ink-rgb), 0.02);
   text-align: left;
   font-family: var(--font-mono);
   font-size: 12px;
@@ -6987,8 +7023,8 @@ button {
 
 @media (hover: hover) and (pointer: fine) {
   .aura-nq-rank-row:hover {
-    border-color: rgba(240, 179, 90, 0.38);
-    background: rgba(240, 179, 90, 0.055);
+    border-color: rgba(var(--accent-rgb), 0.38);
+    background: rgba(var(--accent-rgb), 0.055);
     transform: translateX(2px);
   }
 }
@@ -7015,7 +7051,7 @@ button {
   position: relative;
   height: 4px;
   border-radius: 99px;
-  background: rgba(238, 233, 223, 0.07);
+  background: rgba(var(--ink-rgb), 0.07);
   overflow: hidden;
 }
 
@@ -7103,7 +7139,7 @@ button {
   transform: translateY(-50%);
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(10, 10, 11, 0.82);
+  background: rgba(var(--base-rgb), 0.82);
   border: 1px solid rgba(255, 255, 255, 0.08);
   font-family: var(--font-mono);
   font-size: 9.5px;
@@ -7170,7 +7206,7 @@ button {
   border-radius: 8px;
   border: 1px solid var(--hair);
   background: var(--surface);
-  box-shadow: inset 0 1px 0 rgba(238, 233, 223, 0.04);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.04);
   height: 32px;
   min-width: 0;
   max-width: 100%;
@@ -7201,14 +7237,14 @@ button {
 @media (hover: hover) and (pointer: fine) {
   .aura-node-sw-arrow:hover:not(:disabled) {
     color: var(--gold);
-    background: rgba(240, 179, 90, 0.09);
+    background: rgba(var(--accent-rgb), 0.09);
   }
 }
 
 .aura-node-sw-arrow:active:not(:disabled),
 .aura-node-sw-arrow.is-pressed {
   color: var(--gold);
-  background: rgba(240, 179, 90, 0.18);
+  background: rgba(var(--accent-rgb), 0.18);
 }
 
 .aura-node-sw-arrow:focus-visible,
@@ -7281,12 +7317,12 @@ button {
 
 @media (hover: hover) and (pointer: fine) {
   .aura-node-sw-trigger:hover:not(:disabled) {
-    background: rgba(240, 179, 90, 0.07);
+    background: rgba(var(--accent-rgb), 0.07);
   }
 }
 
 .aura-node-sw-trigger.is-open {
-  background: rgba(240, 179, 90, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 
 .aura-node-sw-name {
@@ -7307,9 +7343,9 @@ button {
   overflow-y: auto;
   padding: 5px;
   border-radius: 10px;
-  border: 1px solid rgba(240, 179, 90, 0.34);
-  background: rgba(14, 14, 17, 0.97);
-  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.72), 0 0 20px rgba(240, 179, 90, 0.08);
+  border: 1px solid rgba(var(--accent-rgb), 0.34);
+  background: rgba(var(--panel-rgb), 0.97);
+  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.72), 0 0 20px rgba(var(--accent-rgb), 0.08);
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -7351,7 +7387,7 @@ button {
   border-radius: 8px;
   border: 1px solid var(--hair);
   background: var(--surface);
-  box-shadow: inset 0 1px 0 rgba(238, 233, 223, 0.04);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.04);
 }
 
 .aura-node-tabs > .aura-pill-btn {
@@ -7396,9 +7432,9 @@ button {
 
 .aura-node-tabs.cw-slide-group .cw-pill-thumb {
   border-radius: 6px;
-  border: 1px solid rgba(240, 179, 90, 0.42);
-  background: rgba(240, 179, 90, 0.12);
-  box-shadow: 0 1px 6px rgba(240, 179, 90, 0.12);
+  border: 1px solid rgba(var(--accent-rgb), 0.42);
+  background: rgba(var(--accent-rgb), 0.12);
+  box-shadow: 0 1px 6px rgba(var(--accent-rgb), 0.12);
 }
 
 @keyframes cw-tab-enter {
@@ -7485,12 +7521,12 @@ button {
 }
 
 .aura-node-sw-item:hover {
-  background: rgba(240, 179, 90, 0.08);
+  background: rgba(var(--accent-rgb), 0.08);
   color: var(--text);
 }
 
 .aura-node-sw-item.is-active {
-  background: rgba(240, 179, 90, 0.14);
+  background: rgba(var(--accent-rgb), 0.14);
   color: var(--gold);
   font-weight: 600;
 }
@@ -7551,8 +7587,8 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(240, 179, 90, 0.08);
-  border: 1px solid rgba(240, 179, 90, 0.2);
+  background: rgba(var(--accent-rgb), 0.08);
+  border: 1px solid rgba(var(--accent-rgb), 0.2);
   flex-shrink: 0;
 }
 
@@ -7790,7 +7826,7 @@ button {
 
 .aura-ring-track {
   fill: none;
-  stroke: rgba(238, 233, 223, 0.09);
+  stroke: rgba(var(--ink-rgb), 0.09);
   stroke-width: 4;
 }
 
@@ -7894,7 +7930,7 @@ button {
 .aura-ip-skel-geo {
   height: 82px;
   border-radius: 8px;
-  background: rgba(238, 233, 223, 0.045);
+  background: rgba(var(--ink-rgb), 0.045);
   border: 1px solid var(--hair-soft);
   margin-bottom: 12px;
 }
@@ -7902,7 +7938,7 @@ button {
 .aura-ip-skel-risk {
   height: 124px;
   border-radius: 8px;
-  background: rgba(238, 233, 223, 0.04);
+  background: rgba(var(--ink-rgb), 0.04);
   border: 1px solid var(--hair-soft);
   margin-bottom: 12px;
 }
@@ -7916,7 +7952,7 @@ button {
 .aura-ip-skel-row {
   height: 44px;
   border-radius: 6px;
-  background: rgba(238, 233, 223, 0.035);
+  background: rgba(var(--ink-rgb), 0.035);
 }
 
 .aura-ip-left-col,
@@ -8007,8 +8043,8 @@ button {
 
 .aura-ip-risk-tag.is-medium {
   color: var(--gold);
-  background: rgba(240, 179, 90, 0.12);
-  border-color: rgba(240, 179, 90, 0.34);
+  background: rgba(var(--accent-rgb), 0.12);
+  border-color: rgba(var(--accent-rgb), 0.34);
 }
 
 .aura-ip-risk-tag.is-low {
@@ -8065,7 +8101,7 @@ button {
   padding: 12px 14px;
   border-radius: 8px;
   border: 1px solid var(--hair-soft);
-  background: rgba(238, 233, 223, 0.025);
+  background: rgba(var(--ink-rgb), 0.025);
 }
 
 .aura-stream-kpi-val {
@@ -8113,13 +8149,13 @@ button {
 }
 
 .aura-mini-chip:hover {
-  border-color: rgba(240, 179, 90, 0.36);
+  border-color: rgba(var(--accent-rgb), 0.36);
   color: var(--text);
 }
 
 .aura-mini-chip.is-active {
-  border-color: rgba(240, 179, 90, 0.56);
-  background: rgba(240, 179, 90, 0.12);
+  border-color: rgba(var(--accent-rgb), 0.56);
+  background: rgba(var(--accent-rgb), 0.12);
   color: var(--gold);
 }
 
@@ -8195,8 +8231,8 @@ button {
 }
 
 .aura-stream-pill.is-partial {
-  background: rgba(240, 179, 90, 0.1);
-  border-color: rgba(240, 179, 90, 0.25);
+  background: rgba(var(--accent-rgb), 0.1);
+  border-color: rgba(var(--accent-rgb), 0.25);
 }
 
 .aura-stream-pill.is-no {
@@ -8284,13 +8320,13 @@ button {
 }
 
 .aura-node-nq-target-card:hover:not(:disabled) {
-  border-color: rgba(240, 179, 90, 0.36);
-  background: rgba(240, 179, 90, 0.045);
+  border-color: rgba(var(--accent-rgb), 0.36);
+  background: rgba(var(--accent-rgb), 0.045);
 }
 
 .aura-node-nq-target-card.is-active {
-  border-color: rgba(240, 179, 90, 0.56);
-  background: rgba(240, 179, 90, 0.09);
+  border-color: rgba(var(--accent-rgb), 0.56);
+  background: rgba(var(--accent-rgb), 0.09);
 }
 
 .aura-node-nq-target-card:disabled {
@@ -8356,7 +8392,7 @@ button {
 
 .aura-node-nq-mini24-bar {
   border-radius: 1px;
-  background: rgba(238, 233, 223, 0.1);
+  background: rgba(var(--ink-rgb), 0.1);
 }
 
 .aura-node-nq-mini24-bar.is-good {
@@ -8364,7 +8400,7 @@ button {
 }
 
 .aura-node-nq-mini24-bar.is-warn {
-  background: rgba(240, 179, 90, 0.88);
+  background: rgba(var(--accent-rgb), 0.88);
 }
 
 .aura-node-nq-mini24-bar.is-bad {
@@ -8445,7 +8481,7 @@ button {
 
 .aura-nq-row-bar {
   border-radius: 1.5px;
-  background: rgba(238, 233, 223, 0.1);
+  background: rgba(var(--ink-rgb), 0.1);
 }
 
 .aura-nq-row-bar.is-good {
@@ -8453,7 +8489,7 @@ button {
 }
 
 .aura-nq-row-bar.is-warn {
-  background: rgba(240, 179, 90, 0.86);
+  background: rgba(var(--accent-rgb), 0.86);
 }
 
 .aura-nq-row-bar.is-bad {
@@ -8590,7 +8626,7 @@ button {
     padding: 1px 6px;
     border-radius: 4px;
     color: var(--text-secondary);
-    background: rgba(238, 233, 223, 0.055);
+    background: rgba(var(--ink-rgb), 0.055);
     max-width: 84px;
   }
 
@@ -8709,8 +8745,8 @@ button {
     bottom: -1px;
     height: 2px;
     border-radius: 99px;
-    background: linear-gradient(90deg, rgba(240, 179, 90, 0.35), var(--gold), rgba(240, 179, 90, 0.35));
-    box-shadow: 0 0 10px rgba(240, 179, 90, 0.65);
+    background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.35), var(--gold), rgba(var(--accent-rgb), 0.35));
+    box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.65);
   }
 
   /* Node Overview Hero metadata: 2 clean lines, no orphan leading dot, balanced status row */
@@ -9155,4 +9191,64 @@ button {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Accent presets share the same dark palette regardless of the host preference. */
+:root[data-accent="ice"] { --accent-rgb: 125, 174, 242; }
+:root[data-accent="violet"] { --accent-rgb: 184, 156, 248; }
+
+.cw-canvas { opacity: var(--star-brightness, 1); }
+
+@media (max-width: 520px) {
+  .aura-header-right { gap: 4px; }
+  .aura-header-right a.aura-hdr-action { padding: 0 8px; }
+  .aura-header-right a.aura-hdr-action span { display: none; }
+}
+/* Tighten vertical spacing without shrinking readings, charts or touch targets. */
+[data-compact-cards] .aura-grid { gap: 9px; }
+:root[data-compact-cards] .aura-grid > .aura-card {
+  gap: 6px;
+  padding: 10px 12px 9px;
+}
+[data-compact-cards] .aura-card-meta { margin-top: 1px; }
+[data-compact-cards] .aura-card .aura-m-cell { gap: 2px; }
+[data-compact-cards] .aura-net-well { padding-block: 4px; row-gap: 2px; }
+[data-compact-cards] .aura-card-tags { min-height: 0; gap: 3px; }
+[data-compact-cards] .aura-card-tag { padding: 1px 5px; }
+[data-compact-cards] .aura-card .aura-quota { gap: 3px; margin-top: auto; }
+[data-compact-cards] .aura-card-foot { padding-top: 5px; }
+[data-compact-cards] .aura-quota + .aura-card-foot { margin-top: 0; }
+.cw-metrics-strip.no-wave { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1080px) {
+  .cw-metrics-strip.no-wave .cw-m-col:nth-child(3) { grid-column: 1 / -1; }
+  .cw-metrics-strip.no-wave { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+[data-static-motion] [data-reveal="wait"] { opacity: 1 !important; transform: none !important; }
+[data-static-motion] :is(.aura-app, .aura-app *, .cw-click-ring),
+[data-static-motion] .aura-app *::before,
+[data-static-motion] .aura-app *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* Keep the navigation on row two when the asset preview arrives after the node count. */
+@media (max-width: 780px) {
+  .aura-header-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
+  .aura-header-inner .aura-brand { min-width: 0; }
+  .aura-brand span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .aura-header-inner .aura-nav { grid-column: 1 / -1; }
+  .aura-header-right { grid-column: 2; }
+  .aura-hdr-value { max-width: 24vw; overflow: hidden; }
+}
+@media (max-width: 420px) {
+  .aura-hdr-dock { padding-inline: 2px; }
+  .aura-hdr-seg { padding-inline: 6px; gap: 4px; font-size: 11px; }
+  .aura-hdr-eye { width: 20px; }
+}
+@media (max-width: 359px) {
+  .aura-brand span { display: none; }
 }

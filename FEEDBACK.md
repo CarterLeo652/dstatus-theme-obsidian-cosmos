@@ -1,4 +1,10 @@
-# DStatus 主题 SDK 预览版反馈
+# DStatus 主题 SDK 反馈
+
+## SDK 1.1.0
+
+- `networkQuality.curvePriority` 支持 `region`，但 `NetworkTarget` 未提供独立地区字段。主题按目标分组排序，分组为空时使用目标名，结果取决于站长的命名。希望提供目标地区或直接提供地区排序顺序。
+
+## 预览版记录
 
 以下情况在访客 SDK `0.4.0-preview.16` 出现。
 

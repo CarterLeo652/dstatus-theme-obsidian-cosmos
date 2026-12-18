@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "properties": {
+    "accent": {
+      "type": "string", "title": "界面强调色", "enum": ["星金", "冰蓝", "星紫"], "default": "星金",
+      "description": "用于选中状态、按钮和图标。监控数据保留独立的状态色。"
+    },
+    "motion": {
+      "type": "string", "title": "动态效果", "enum": ["完整", "精简", "静止"], "default": "完整",
+      "description": "精简模式停止背景和地球的自动运动，保留操作反馈。静止模式还会关闭切页和数值缓动。访客系统的减少动态效果设置优先。"
+    },
+    "starfield": {
+      "type": "string", "title": "星空密度", "enum": ["标准", "稀疏", "关闭"], "default": "标准"
+    },
+    "starBrightness": {
+      "type": "string", "title": "星空亮度", "enum": ["标准", "柔和", "微光"], "default": "标准"
+    },
+    "starSpeed": {
+      "type": "string", "title": "星空漂移速度", "enum": ["标准", "缓慢"], "default": "标准"
+    },
+    "ecoMode": {
+      "type": "boolean", "title": "低功耗模式", "default": false,
+      "description": "降低星空粒子数量，限制背景和地球的绘制帧率及分辨率。"
+    },
+    "showGlobe": { "type": "boolean", "title": "显示首页地图", "default": true },
+    "globeRotation": {
+      "type": "string", "title": "地球自动旋转", "enum": ["标准", "缓慢", "关闭"], "default": "标准"
+    },
+    "hoverRegion": { "type": "boolean", "title": "悬停地区时定位地球", "default": true },
+    "showMetrics": { "type": "boolean", "title": "显示首页资源统计栏", "default": true },
+    "showThroughput": { "type": "boolean", "title": "统计栏显示吞吐量曲线", "default": true },
+    "cardGlow": { "type": "boolean", "title": "节点卡片悬停光晕", "default": true },
+    "compactCards": {
+      "type": "boolean", "title": "紧凑节点卡片", "default": false,
+      "description": "缩小首页卡片内外间距，收起空标签行。仅在卡片视图生效，字号和列表视图保持不变。"
+    }
+  },
+  "additionalProperties": false
+}

@@ -8,6 +8,7 @@ import type {
   Severity,
   ThemeConfig,
 } from "../dstatus-theme";
+import { useThemeSettings } from "../themeSettings";
 import { getDs } from "../sdk";
 import { severityToTone } from "../utils/metrics";
 import { buildSmoothSeries, normalizeY } from "../utils/spline";
@@ -338,6 +339,7 @@ function IspChannel({
   fields: ThemeConfig["home"]["fields"];
 }) {
   const format = getDs().format;
+  const { showRoutes } = useThemeSettings();
   const unconfigured = isp.targetCount === 0 && isp.state === "no-data";
   const trend = isp.trend24h ?? EMPTY_HISTORY;
   const latencyFmt = format.latency(isp.latencyMs);
@@ -373,7 +375,7 @@ function IspChannel({
             title={`${isp.isp}延迟 ${latencyFmt.fullText}`}
           />
         )}
-        {!unconfigured && isp.route && (
+        {showRoutes && !unconfigured && isp.route && (
           <span
             className="cw-cn-route"
             data-tier={isp.route.tier}

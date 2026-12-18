@@ -1,3 +1,4 @@
+import { reduceMotion } from "../themeSettings";
 import { useEffect, useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode } from "react";
 
 interface SlidingPillGroupProps {
@@ -83,7 +84,7 @@ export function SlidingPillGroup({
 
       applyBox(next);
       prevBoxRef.current = next;
-      if (!from || (!glide && !running) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      if (!from || (!glide && !running) || reduceMotion()) return;
       const frame = (box: PillBox) => ({
         transform: `translate3d(${box.x}px, ${box.y}px, 0)`,
         width: `${box.w}px`,

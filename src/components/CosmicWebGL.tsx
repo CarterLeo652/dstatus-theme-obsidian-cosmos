@@ -1,3 +1,4 @@
+import { useThemeSettings } from "../themeSettings";
 import { memo, useEffect, useRef } from "react";
 
 export type NavDirection = "init" | "deep" | "back" | "peer";
@@ -473,6 +474,7 @@ interface MeteorState {
 }
 
 export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTransitions }: CosmicWebGLProps) {
+  const { quiet, sparse, eco, drift } = useThemeSettings();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const depthTextRef = useRef<HTMLSpanElement | null>(null);
   const warpCallbackRef = useRef<((dir: NavDirection, animate: boolean) => void) | null>(null);
@@ -501,9 +503,9 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
     if (!gl) return;
 
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let reducedMotion = motion.matches;
+    let reducedMotion = quiet || motion.matches;
     const isNarrow = window.innerWidth <= 780;
-    const starCount = isNarrow ? 15000 : 28000;
+    const starCount = (isNarrow ? 15000 : 28000) * (sparse || eco ? 0.5 : 1);
     const geom = buildCosmicWebGeometry(starCount);
 
     let starProg: WebGLProgram | null = null;
@@ -605,7 +607,7 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
     const resize = (force = false) => {
       const cw = window.innerWidth;
       const ch = window.innerHeight;
-      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      const dpr = Math.min(eco ? 1 : 1.5, window.devicePixelRatio || 1);
       // Ignore mobile browser address-bar height jitters when viewport width is unchanged
       if (!force && lastCssW === cw && lastDpr === dpr &&
           (lastCssH === ch || (cw <= 780 && Math.abs(ch - lastCssH) < 160))) {
@@ -742,6 +744,7 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
       rafId = 0;
       if (document.hidden || contextLost || !starProg || !nebulaProg || !lineProg) return;
       if (!reducedMotion) requestRender();
+      if (eco && !reducedMotion && lastRenderAt && now - lastRenderAt < 48) return;
 
       // Adaptive frame pacing: full 60fps during scroll/warp/mouse-parallax/meteor, 30fps when serene,
       // and gentle ~20fps while actively sweeping charts/bars so tooltip updates keep full frame budget.
@@ -761,7 +764,7 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
 
       const dt = reducedMotion ? 0 : lastRenderAt ? Math.min(0.06, (now - lastRenderAt) / 1000) : 0.016;
       lastRenderAt = now;
-      elapsed += dt;
+      elapsed += dt * drift;
 
       const camAlpha = 1 - Math.exp(-dt * 4.2);
       state.camZ += (state.targetCamZ - state.camZ) * camAlpha;
@@ -904,7 +907,7 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
     };
 
     const onMotionChange = () => {
-      reducedMotion = motion.matches;
+      reducedMotion = quiet || motion.matches;
       if (reducedMotion) {
         state.targetCamZ = state.camZ;
         state.tmx = state.mx;
@@ -952,7 +955,7 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
       if (nebulaProg) gl.deleteProgram(nebulaProg);
       if (lineProg) gl.deleteProgram(lineProg);
     };
-  }, []);
+  }, [quiet, sparse, eco, drift]);
 
   return (
     <div className="cw-stage" aria-hidden="true">

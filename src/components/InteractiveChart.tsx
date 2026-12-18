@@ -1,3 +1,4 @@
+import { reduceMotion } from "../themeSettings";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { getDs } from "../sdk";
 import { ChartPoint } from "./ChartPoint";
@@ -19,6 +20,7 @@ interface ChartSeriesItem {
 }
 
 interface InteractiveChartProps {
+  tooltipLimit?: number;
   series: ChartSeriesItem[];
   timestamps?: number[];
   /** A new time window, measurement or grouping changes the view as a whole. */
@@ -181,6 +183,7 @@ function sameSeriesValues(
 
 export const InteractiveChart = memo(function InteractiveChart({
   series,
+  tooltipLimit = 0,
   timestamps,
   selectionKey,
   selectedSeriesIds,
@@ -315,7 +318,7 @@ export const InteractiveChart = memo(function InteractiveChart({
   useLayoutEffect(() => {
     const active = normRef.current;
     const ids = new Set(active.map((item) => item.id));
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (reduceMotion()) {
       setRetained(active);
       return;
     }
@@ -467,7 +470,7 @@ export const InteractiveChart = memo(function InteractiveChart({
     const selectionChanged = previousView.current.selectionKey !== selectionKey || previousView.current.focused !== focused;
     previousView.current = { selectionKey, focused };
 
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reducedMotion = reduceMotion();
     if (truePeak !== null && !hasDrawnData.current) {
       hasDrawnData.current = true;
       if (revealOnMount && !reducedMotion) {
@@ -885,13 +888,16 @@ export const InteractiveChart = memo(function InteractiveChart({
             style={{ "--chart-point": `${hoverPct}cqi`, "--chart-tip-y": `${tipShiftY}px` } as CSSProperties}
           >
             {hoverTime && <div className="chart-tip-time">{hoverTime}</div>}
-            {norm.map((c) => (
+            {(tooltipLimit > 0 ? norm.slice(0, tooltipLimit) : norm).map((c) => (
               <div key={c.id} className="chart-tip-row">
                 <span className="chart-tip-dot" style={{ background: c.color }} />
                 <span className="chart-tip-lbl">{c.label}</span>
                 <strong style={{ color: c.color }}>{fmt(c.arr[hoverIdx])}</strong>
               </div>
             ))}
+            {tooltipLimit > 0 && norm.length > tooltipLimit && (
+              <span className="tone-muted">另有 {norm.length - tooltipLimit} 条线路</span>
+            )}
           </div>
         )}
       </div>

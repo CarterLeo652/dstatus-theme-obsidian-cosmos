@@ -1,3 +1,4 @@
+import { reduceMotion } from "../themeSettings";
 import {
   ArrowDown,
   ChevronLeft,
@@ -33,13 +34,15 @@ import type {
   NetworkQualityReading,
   NetworkTarget,
   RouteParams,
+  ThemeConfig,
 } from "../dstatus-theme";
 import { getDs, useDisplayedWindow, useResource, useStore } from "../sdk";
 import { usePageReveal, type PageRevealMode } from "../utils/coldReveal";
 import { useFlipGrid } from "../utils/flipGrid";
 import { setRouteRange } from "../utils/routeQuery";
 import { severityToTone } from "../utils/metrics";
-import { LINE_COLORS, useSeriesPalette } from "../utils/seriesPalette";
+import { defaultCurves } from "../utils/networkCurves";
+import { useSeriesPalette } from "../utils/seriesPalette";
 
 interface DisplayColumn {
   kind: "isp" | "target";
@@ -76,6 +79,13 @@ const fleetStateLabels = {
   "loss-critical": "严重丢包",
 } satisfies Record<NetworkHealthBucket["state"], string>;
 
+function latestSample(samples: (number | null)[]) {
+  for (let index = samples.length - 1; index >= 0; index--) {
+    if (samples[index] != null) return samples[index];
+  }
+  return null;
+}
+
 function ExpandedNodeSeries({
   node,
   range,
@@ -83,6 +93,7 @@ function ExpandedNodeSeries({
   groupBy,
   targets,
   targetNameById,
+  curveSettings,
   mode,
   slotBucket,
   peakHours,
@@ -93,13 +104,14 @@ function ExpandedNodeSeries({
   groupBy: "isp" | "target";
   targets: NetworkTarget[];
   targetNameById: Record<string, string>;
+  curveSettings: ThemeConfig["networkQuality"];
   mode: NetworkReadMode;
   slotBucket: NetworkHealthBucket | null;
   peakHours: [number, number];
 }) {
   const ds = getDs();
   const fm = ds.format;
-  const [metric, setMetric] = useState<"latency" | "loss">("latency");
+  const [requestedMetric, setMetric] = useState<"latency" | "loss" | "retrans">("latency");
   const [focusedTargetIds, setFocusedTargetIds] = useState<string[]>([]);
   const chipsRef = useRef<HTMLDivElement | null>(null);
   const store = useMemo(
@@ -222,12 +234,30 @@ function ExpandedNodeSeries({
   };
 
   const projectData = scopedAxis?.project ?? ((arr: (number | null)[]) => arr);
+  const showProviderLines = !focusedTargetIds.length && groupBy === "isp" && Boolean(series?.ispLines.length);
+  const source = showProviderLines ? series?.ispLines : series?.lines;
+  const hasRetrans = source?.some((line) =>
+    (!focusedTargetIds.length || focusedTargetIds.includes(line.targetId)) &&
+    line.retransPct?.some((v) => v != null));
+  const metric = requestedMetric === "retrans" && !hasRetrans ? "latency" : requestedMetric;
+  const retransByTarget = useMemo(() => {
+    const samples = new Map<string, number | null>();
+    if (metric === "retrans" && series && scopedAxis) {
+      for (const line of series.lines) {
+        if (line.retransPct) samples.set(line.targetId, latestSample(scopedAxis.project(line.retransPct)));
+      }
+    }
+    return samples;
+  }, [metric, series, scopedAxis]);
+  const metricLabel = metric === "loss" ? "丢包" : metric === "retrans" ? "首包重传" : "延迟";
   const targetLine = (line: NonNullable<typeof series>["lines"][number]) => ({
     id: `target:${line.targetId}`,
     label: targetNameById[line.targetId] || line.targetId,
-    data: projectData(metric === "loss" ? line.lossPct : line.latencyMs),
+    group: targets.find((target) => target.id === line.targetId)?.group,
+    latency: node.readings[line.targetId]?.latencyMs,
+    loss: node.readings[line.targetId]?.lossPct,
+    data: projectData(metric === "retrans" ? line.retransPct ?? [] : metric === "loss" ? line.lossPct : line.latencyMs),
   });
-  const showProviderLines = !focusedTargetIds.length && groupBy === "isp" && Boolean(series?.ispLines.length);
   const rawCurves = !series ? [] : focusedTargetIds.length
     ? focusedTargetIds.flatMap((id) => {
         const line = series.lines.find((entry) => entry.targetId === id);
@@ -235,12 +265,13 @@ function ExpandedNodeSeries({
       })
     : showProviderLines
       ? series.ispLines.map((line) => ({
-          id: `isp:${line.isp}`, label: line.isp,
-          data: projectData(metric === "loss" ? line.lossPct : line.latencyMs),
+          ...targetLine(line), id: `isp:${line.isp}`, label: line.isp,
+          latency: latestSample(projectData(line.latencyMs)),
+          loss: latestSample(projectData(line.lossPct)),
         }))
       : series.lines.map(targetLine);
-  const measured = rawCurves.filter((c) => c.data.some((v) => typeof v === "number" && Number.isFinite(v)))
-    .slice(0, LINE_COLORS.length);
+  const valid = rawCurves.filter((c) => c.data.some((v) => typeof v === "number" && Number.isFinite(v)));
+  const measured = focusedTargetIds.length ? valid : defaultCurves(valid, curveSettings);
   const focusedColorMap = useSeriesPalette(node.sid,
     focusedTargetIds.length ? focusedTargetIds.map((id) => `target:${id}`) : measured.map((line) => line.id));
   const chartCurves = measured.map((line) => ({ ...line, color: focusedColorMap.get(line.id)! }));
@@ -270,6 +301,12 @@ function ExpandedNodeSeries({
           >
             丢包
           </button>
+          {hasRetrans && (
+            <button type="button" className={`aura-pill-btn ${metric === "retrans" ? "is-active" : ""}`}
+              aria-pressed={metric === "retrans"} onClick={() => setMetric("retrans")}>
+              首包重传
+            </button>
+          )}
         </SlidingPillGroup>
       </div>
       {nodeTargets.length > 0 && (
@@ -313,6 +350,7 @@ function ExpandedNodeSeries({
                 <span className="aura-nq-target-name">{target.name}</span>
                 <TargetChipReadout
                   metric={metric}
+                  retrans={retransByTarget.get(target.id)}
                   latency={reading.latencyMs}
                   loss={reading.lossPct}
                   latencyTone={`tone-${severityToTone(reading.latencySeverity)}`}
@@ -343,23 +381,24 @@ function ExpandedNodeSeries({
         ) : (
           <InteractiveChart
             selectionKey={`${node.sid}:${series.range}:${scopedAxis?.modeKey ?? "all"}:${metric}:${showProviderLines ? "isp" : "targets"}`}
+            tooltipLimit={curveSettings.tooltipLimit}
             selectedSeriesIds={focusedTargetIds}
             emptyState={<div className="aura-net-empty tone-muted">
               {isPeakMode
-                ? `当前 ${range} 窗口与晚高峰 (${peakHours[0]}:00–${peakHours[1]}:00) 无重叠${metric === "loss" ? "丢包" : "延迟"}曲线样本`
+                ? `当前 ${range} 窗口与晚高峰 (${peakHours[0]}:00–${peakHours[1]}:00) 无重叠${metricLabel}曲线样本`
                 : isSlotMode
-                  ? `所选回看时段暂无${metric === "loss" ? "丢包" : "延迟"}曲线样本`
-                  : `当前范围暂无${metric === "loss" ? "丢包" : "延迟"}曲线样本`}
+                  ? `所选回看时段暂无${metricLabel}曲线样本`
+                  : `当前范围暂无${metricLabel}曲线样本`}
             </div>}
             revealOnMount
             series={chartCurves}
             timestamps={scopedAxis?.timestamps ?? series.t}
             viewWidth={760}
             height={126}
-            minScale={metric === "loss" ? 5 : 50}
-            peakLabel={metric === "loss" ? "峰值丢包" : "峰值"}
-            formatVal={(v) => (metric === "loss" ? fm.loss(v).text : fm.latency(v).text)}
-            yExponent={metric === "loss" ? 0.65 : 0.6}
+            minScale={metric === "latency" ? 50 : 5}
+            peakLabel={metric === "latency" ? "峰值" : `峰值${metricLabel}`}
+            formatVal={(v) => (metric === "latency" ? fm.latency(v).text : metric === "loss" ? fm.loss(v).text : fm.percent(v).text)}
+            yExponent={metric === "latency" ? 0.6 : 0.65}
             compact
           />
         )}
@@ -742,7 +781,7 @@ function TargetRankDrawer({
                   data-rank-sid={entry.sid}
                   style={{ "--row-i": Math.min(idx, 10) } as CSSProperties}
                   className="aura-nq-rank-row"
-                  onClick={() => ds.router.navigate(ds.router.href("node", { sid: entry.sid, tab: "network-quality" }))}
+                  onClick={() => ds.router.navigate(ds.router.href("node", { sid: entry.sid, tab: "network-quality", query: { target: targetId, range: committedRange } }))}
                   title={`${entry.name} · 点击查看网络质量详情`}
                 >
                   <span className={`aura-nq-rank-pos ${idx === 0 && lat != null ? "is-top" : ""}`}>#{idx + 1}</span>
@@ -829,7 +868,7 @@ const FleetHealthStrip = memo(function FleetHealthStrip({
       prev.key === rangeKey ||
       !prev.bars.length ||
       !fleetTrend.length ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      reduceMotion()
     ) {
       return;
     }
@@ -975,7 +1014,8 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
   const fm = ds.format;
   const coldClass = usePageReveal(true, revealMode, revealMode === "cold" ? 1800 : 1050);
   const configRes = useResource(ds.configuration);
-  const defaultNodeScope = (configRes.data ?? ds.config).networkQuality.defaultNodeScope;
+  const curveSettings = (configRes.data ?? ds.config).networkQuality;
+  const { defaultNodeScope } = curveSettings;
   const [groupBy, setGroupBy] = useState<"isp" | "target">("isp");
   const [selectedGroupId, setSelectedGroupId] = useState<string>("");
   const [search, setSearch] = useState("");
@@ -1372,7 +1412,7 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
 
     const prevTexts = prevCellTextsRef.current;
     const nextTexts = new Map<string, string>();
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = reduceMotion();
     const ease = "cubic-bezier(0.22, 1, 0.36, 1)";
 
     if (isWindowSwitch && !reduced) {
@@ -1496,7 +1536,7 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
     if (!matrix) return;
 
     const matrixLeft = matrix.getBoundingClientRect().left;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = reduceMotion();
     let enterIdx = 0;
     for (const head of heads) {
       const key = head.dataset.colKey!;
@@ -1618,7 +1658,9 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
                   ) : (
                     <>
                       <span>点击任意时段回看快照</span>
-                      <span className="aura-nq-fleet-now"> · 最新</span>
+                      <span className="aura-nq-fleet-now" title={data.refreshSec ? `每 ${fm.duration(data.refreshSec).text} 刷新` : undefined}>
+                        {data.dataAsOf ? ` · 截至 ${fm.dateTime(data.dataAsOf, "time").text}` : " · 最新"}
+                      </span>
                     </>
                   )}
                 </span>
@@ -1912,7 +1954,14 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
             )}
             <div className="aura-nq-head">
               <div className="aura-nq-cell aura-nq-sticky">节点</div>
-              <div className="aura-nq-cell aura-nq-trend-head">质量走势</div>
+              <button type="button" className={`aura-nq-cell aura-nq-trend-head aura-nq-sort ${displayedSort?.by === "lastIssue" ? "is-sorted" : ""}`}
+                title="按最近异常时间排序" aria-pressed={displayedSort?.by === "lastIssue"}
+                onClick={() => {
+                  setSubSort(null);
+                  setSortCol((prev) => prev?.by === "lastIssue" ? undefined : { by: "lastIssue", dir: "desc" });
+                }}>
+                {displayedSort?.by === "lastIssue" ? "最近异常 ↓" : "质量走势"}
+              </button>
               <button
                 type="button"
                 className={`aura-nq-cell aura-nq-sort ${overallSortActive ? "is-sorted" : ""}`}
@@ -2140,6 +2189,7 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
                       groupBy={displayedGroup}
                       targets={data.targets}
                       targetNameById={targetNameById}
+                      curveSettings={curveSettings}
                       mode={data.mode}
                       slotBucket={displayedSlotBucket}
                       peakHours={data.peak.hours}

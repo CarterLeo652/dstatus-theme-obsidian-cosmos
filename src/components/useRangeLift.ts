@@ -1,3 +1,4 @@
+import { reduceMotion } from "../themeSettings";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 /** Expressive staggered baseline bloom for bar strips when a new interval arrives. */
@@ -11,7 +12,7 @@ export function useRangeLift(ref: RefObject<HTMLElement | null>, displayedRange?
     const element = ref.current;
     const isSwitch = prevRangeRef.current !== undefined && prevRangeRef.current !== displayedRange;
     prevRangeRef.current = displayedRange;
-    if (!element || !displayedRange || !isSwitch || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (!element || !displayedRange || !isSwitch || reduceMotion()) {
       return;
     }
 

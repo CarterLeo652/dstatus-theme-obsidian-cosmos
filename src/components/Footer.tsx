@@ -10,7 +10,8 @@ interface FooterProps {
 export const Footer = memo(function Footer({ config, route }: FooterProps) {
   const isStandalone = route.layout === "standalone";
 
-  if (isStandalone && !config.branding.showDStatusLink) {
+  const showSiteFooter = !isStandalone && config.footer.showFooter !== false;
+  if (!showSiteFooter && !config.branding.showDStatusLink) {
     return null;
   }
 
@@ -18,7 +19,7 @@ export const Footer = memo(function Footer({ config, route }: FooterProps) {
     <footer className="aura-footer">
       <div className="aura-footer-inner">
         <div className="aura-footer-left">
-          {!isStandalone && (
+          {showSiteFooter && (
             <>
               <span className="aura-footer-dot" aria-hidden="true" />
               <span style={{ fontWeight: 600, color: "var(--text)" }}>
@@ -37,7 +38,7 @@ export const Footer = memo(function Footer({ config, route }: FooterProps) {
         </div>
 
         <div className="aura-footer-links">
-          {!isStandalone &&
+          {showSiteFooter &&
             config.footer.links.map((link, idx) => (
               <a
                 key={`${link.url}-${idx}`}
@@ -50,7 +51,7 @@ export const Footer = memo(function Footer({ config, route }: FooterProps) {
                 <span>{link.text}</span>
               </a>
             ))}
-          {!isStandalone && config.footer.showGithub && config.footer.githubUrl && (
+          {showSiteFooter && config.footer.showGithub && config.footer.githubUrl && (
             <a href={config.footer.githubUrl} target="_blank" rel="noopener noreferrer">
               GitHub
             </a>

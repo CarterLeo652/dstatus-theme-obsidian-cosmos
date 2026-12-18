@@ -7,6 +7,7 @@ import type {
   SortKey,
   ThemeConfig,
 } from "../dstatus-theme";
+import { useThemeSettings } from "../themeSettings";
 import { getDs } from "../sdk";
 import { useFlipGrid } from "../utils/flipGrid";
 import { loadTone, pingTone } from "../utils/metrics";
@@ -139,6 +140,7 @@ const NodeCard = memo(function NodeCard({
 }) {
   const ds = getDs();
   const fm = ds.format;
+  const { cardGlow, compactCards } = useThemeSettings();
   const lightRef = useRef<HTMLSpanElement>(null);
 
   function moveLight(e: PointerEvent<HTMLElement>) {
@@ -154,11 +156,11 @@ const NodeCard = memo(function NodeCard({
 
   const cpu = node.cpu.usage;
   const mem = node.memory?.usage ?? null;
-  const disk = node.disk?.usage ?? null;
+  const disk = node.fullestDisk?.percent ?? node.disk?.usage ?? null;
 
   const cpuTone = loadTone(cpu, node.cpu.severity);
   const memTone = loadTone(mem, node.memory?.severity);
-  const diskTone = loadTone(disk, node.disk?.severity);
+  const diskTone = loadTone(disk, node.fullestDisk ? undefined : node.disk?.severity);
 
   const hasQuota =
     node.traffic.readState === "ok" &&
@@ -178,9 +180,10 @@ const NodeCard = memo(function NodeCard({
       ? fm.bytes(node.memory.total).text
       : "—"
     : null;
+  const diskTotal = node.fullestDisk?.total ?? node.disk?.total;
   const diskSpec = fields.resourceValues
-    ? node.disk?.total != null
-      ? fm.bytes(node.disk.total).text
+    ? diskTotal != null
+      ? fm.bytes(diskTotal).text
       : "—"
     : null;
   const visibleTags = getVisibleTags(node, tagsVisible);
@@ -200,10 +203,10 @@ const NodeCard = memo(function NodeCard({
       className={`aura-card ${node.online ? "" : "is-offline"} ${isPinned ? "is-pinned" : ""}`}
       data-node-sid={node.sid}
       style={{ "--card-i": Math.min(index, 11) } as CSSProperties}
-      onPointerMove={moveLight}
+      onPointerMove={cardGlow ? moveLight : undefined}
       onClick={(event) => openNodeFromClick(event, node.sid, onOpenNode)}
     >
-      <span ref={lightRef} className="aura-card-light" aria-hidden="true" />
+      {cardGlow && <span ref={lightRef} className="aura-card-light" aria-hidden="true" />}
 
       {/* Header with Dejavu Hover-Orbiting Signal Orb */}
       <div className="aura-card-head">
@@ -278,7 +281,7 @@ const NodeCard = memo(function NodeCard({
       </div>
 
       {/* Aligned Tag Slot (uniform height across siblings when any card displays tags) */}
-      {reserveTagRow && (
+      {reserveTagRow && (!compactCards || visibleTags.length > 0) && (
         <div className="aura-card-tags">
           {visibleTags.length > 0 ? (
             visibleTags.map((t, idx) => (
@@ -447,7 +450,7 @@ export const NodeGrid = memo(function NodeGrid({
               const net = networkMap[node.sid];
               const cpu = node.cpu.usage;
               const mem = node.memory?.usage ?? null;
-              const disk = node.disk?.usage ?? null;
+              const disk = node.fullestDisk?.percent ?? node.disk?.usage ?? null;
 
               return (
                 <tr

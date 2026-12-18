@@ -1,3 +1,4 @@
+import { reduceMotion } from "../themeSettings";
 import { AlertTriangle, ArrowLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ResourceNotice } from "../components/ResourceNotice";
@@ -34,11 +35,6 @@ function stateBadgeClass(state: ServiceState) {
 
 function resolveBucketState(b: ServiceHistoryBucket): ServiceState {
   if (b.quality === "no-data") return "unknown";
-  // SDK may mark 100% available buckets with zero outages as `degraded`;
-  // align bar color & tooltip with official DStatus operational semantics.
-  if (b.state === "degraded" && b.availabilityPct != null && b.availabilityPct >= 99.99) {
-    return "operational";
-  }
   return b.state;
 }
 
@@ -111,7 +107,7 @@ function UptimeBarStrip({
       prev.range === range ||
       !prev.bars.length ||
       !bars.length ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      reduceMotion()
     ) {
       return;
     }
@@ -274,7 +270,7 @@ function ServiceDetailView({
 
   if (!detail && !loading) {
     const msg =
-      res.availability !== "ok"
+      res.availability !== "ok" && res.error?.code !== "NOT_FOUND"
         ? fm.availability(res.availability).text
         : res.error
           ? fm.error(res.error).text
@@ -360,6 +356,9 @@ function ServiceDetailView({
                 <span className={stateBadgeClass(svcState)}>
                   {detail ? fm.serviceStatus(detail.service, "label").text : "读取中…"}
                 </span>
+                {detail?.service.checkedAt != null && ` · 最近检测 ${fm.dateTime(detail.service.checkedAt, "datetime").text}`}
+                {detail?.service.latencyMs != null && ` · 最近成功 ${fm.latency(detail.service.latencyMs).text}`}
+                {detail?.service.avgLatency90d != null && ` · 90 天平均 ${fm.latency(detail.service.avgLatency90d).text}`}
               </div>
             </div>
 
@@ -532,7 +531,9 @@ function ServiceDetailView({
             </div>
           ) : (
             <div className="aura-svc-empty-incidents">
-              过去 90 天没有持续 5 分钟以上的故障
+              {detail.summary.availabilityPct == null && !detail.summary.representative
+                ? `${rangeLabel}暂无可靠的服务监测数据`
+                : `${rangeLabel}内没有持续 5 分钟以上的故障`}
             </div>
           )}
         </FluidHeightBox>
@@ -627,7 +628,7 @@ export function ServiceStatusPage({ serviceKey, query, revealMode = "off" }: Ser
                 <span>{fm.serviceOverall(ov, "title").text}</span>
               </h1>
               <div className="aura-page-desc">
-                {ov.serviceCount} 项公开服务 · {fm.serviceOverall(ov, "message").text} · 每分钟检查一次
+                {ov.serviceCount} 项公开服务 · {fm.serviceOverall(ov, "message").text}{ov.intervalSec ? ` · 每 ${fm.duration(ov.intervalSec).text} 检查一次` : ""}
               </div>
             </div>
 
@@ -684,7 +685,7 @@ export function ServiceStatusPage({ serviceKey, query, revealMode = "off" }: Ser
                       <span>{svc.name}</span>
                     </div>
                     <div className="aura-svc-row-desc">
-                      {svc.description || "HTTP 服务可用性监控"}
+                      {svc.description || (svc.latencyMs != null ? `最近响应 ${fm.latency(svc.latencyMs).text}` : "HTTP 服务可用性监控")}
                     </div>
                   </a>
 

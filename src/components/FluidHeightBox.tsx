@@ -1,3 +1,4 @@
+import { reduceMotion } from "../themeSettings";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 interface FluidHeightBoxProps {
@@ -36,7 +37,7 @@ export function FluidHeightBox({
     if (!outer || !inner) return;
     const previous = prevHeightRef.current;
     prevHeightRef.current = toH;
-    const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+    const reduced = reduceMotion();
     if (previous === null || (previous === toH && !reduced)) return;
     const fromH = animRef.current ? outer.getBoundingClientRect().height : previous;
     animRef.current?.cancel();

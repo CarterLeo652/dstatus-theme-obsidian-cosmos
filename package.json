@@ -1,19 +1,23 @@
 {
   "name": "obsidian-aura",
   "private": true,
-  "version": "1.1.12",
+  "version": "1.2.3",
   "type": "module",
   "description": "黑金配色的服务器监控主题。在星图上查看节点分布，跟踪资源占用、三网延迟与服务状态。",
   "scripts": {
     "dev": "vite",
-    "types": "node scripts/types.mjs",
+    "types": "dstatus theme types",
     "build": "tsc --noEmit && vite build",
-    "pack": "npm run build && node scripts/pack.mjs"
+    "pack": "dstatus theme pack",
+    "check": "dstatus theme check",
+    "check:browser": "dstatus theme check --browser"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.7.0",
+    "dstatus": "^1.0.0",
+    "playwright-core": "^1.65.1",
     "typescript": "5.9.3",
     "vite": "6.4.3"
   },

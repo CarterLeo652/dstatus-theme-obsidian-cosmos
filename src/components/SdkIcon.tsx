@@ -5,6 +5,7 @@ const svgCache = new Map<string, string | null>();
 const inflight = new Map<string, Promise<string | null>>();
 
 function loadSdkIcon(name: string, size: number): Promise<string | null> {
+  if (!getDs().hasCapability("icons")) return Promise.resolve(null);
   const key = `${name}:${size}`;
   if (svgCache.has(key)) return Promise.resolve(svgCache.get(key) ?? null);
   const existing = inflight.get(key);
@@ -38,6 +39,7 @@ export const SdkIcon = memo(function SdkIcon({
   size?: number;
   className?: string;
 }) {
+  if (!getDs().hasCapability("icons")) return Promise.resolve(null);
   const key = name ? `${name}:${size}` : "";
   const [state, setState] = useState<{ resolved: boolean; svg: string | null }>(() =>
     key && svgCache.has(key)

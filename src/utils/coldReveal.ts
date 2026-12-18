@@ -1,3 +1,4 @@
+import { reduceMotion } from "../themeSettings";
 import { useEffect, useRef, useState } from "react";
 
 export type PageRevealMode = "cold" | "soft" | "off";
@@ -23,7 +24,7 @@ export function usePageReveal(
   const [done, setDone] = useState(false);
 
   if (mode !== "off" && ready && claimedRef.current === null) {
-    const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+    const reduced = reduceMotion();
     if (mode === "cold") {
       if (!coldRevealClaimed) {
         coldRevealClaimed = true;

@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type { LazyModules, MapCoordinate, MapOutline, ThemeConfig } from "../dstatus-theme";
+import { useThemeSettings } from "../themeSettings";
 import { getDs } from "../sdk";
 import { MetricValue } from "./SmoothTelemetry";
 
@@ -275,6 +276,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
   onSelectRegion,
 }: StarMapGlobeProps) {
   const ds = getDs();
+  const { quiet, eco, rotation } = useThemeSettings();
   const fm = ds.format;
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -330,6 +332,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
       return;
     }
     let alive = true;
+    if (!ds.hasCapability("map")) return;
     ds.load("map")
       .then(async (mod) => {
         cachedMapMod = mod;
@@ -385,7 +388,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
     if (!ctx) return;
 
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let reducedMotion = motion.matches;
+    let reducedMotion = quiet || motion.matches;
 
     let visible = true;
 
@@ -477,7 +480,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
     const resize = () => {
       const rect = wrapRef.current?.getBoundingClientRect();
       if (!rect || rect.width < 40 || rect.height < 40) return;
-      const nextDpr = Math.min(2, window.devicePixelRatio || 1);
+      const nextDpr = Math.min(eco ? 1 : 2, window.devicePixelRatio || 1);
       if (haloGrad && rect.width === w && rect.height === h && nextDpr === dpr) return;
       w = rect.width;
       h = rect.height;
@@ -531,8 +534,8 @@ export const StarMapGlobe = memo(function StarMapGlobe({
             const damp = Math.exp(-dt * 4.5);
             rot.velLon *= damp;
             rot.velLat *= damp;
-          } else {
-            rot.lon = ((rot.lon + dt * 5.2 + 180) % 360) - 180;
+          } else if (rotation) {
+            rot.lon = ((rot.lon + dt * rotation + 180) % 360) - 180;
             rot.lat += (22 - rot.lat) * (1 - Math.exp(-dt * 0.6));
           }
         }
@@ -1115,6 +1118,10 @@ export const StarMapGlobe = memo(function StarMapGlobe({
     const tick = (now: number) => {
       rafId = 0;
       if (document.hidden || !visible) return;
+      if (eco && !reducedMotion && now - lastNow < 32) {
+        requestFrame();
+        return;
+      }
       const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
       lastNow = now;
       if (!reducedMotion) elapsedSec += dt;
@@ -1133,7 +1140,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
       requestFrame();
     };
     const onMotionChange = () => {
-      reducedMotion = motion.matches;
+      reducedMotion = quiet || motion.matches;
       focusWeights.clear();
       rotRef.current.velLon = 0;
       rotRef.current.velLat = 0;
@@ -1161,7 +1168,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
       io.disconnect();
       ro.disconnect();
     };
-  }, [is3D, regionMap.arcs]);
+  }, [is3D, regionMap.arcs, rotation, quiet, eco]);
 
   const hitTestPin = (clientX: number, clientY: number): ScreenPin | null => {
     const rect = canvasRef.current?.getBoundingClientRect();

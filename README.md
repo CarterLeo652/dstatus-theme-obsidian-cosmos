@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CarterLeo652/dstatus-theme-obsidian-aura/releases"><img src="https://img.shields.io/badge/Version-v1.0.19-f0b35a?style=flat-square&logo=github&logoColor=0a0a0b" alt="Version"></a>
-  <img src="https://img.shields.io/badge/DStatus-%E2%89%A5%202.26.10-1a1a1d?style=flat-square&labelColor=0a0a0b&color=7ec9a9" alt="DStatus >= 2.26.10">
+  <a href="https://github.com/CarterLeo652/dstatus-theme-obsidian-aura/releases"><img src="https://img.shields.io/badge/Version-v1.2.3-f0b35a?style=flat-square&logo=github&logoColor=0a0a0b" alt="Version"></a>
+  <img src="https://img.shields.io/badge/DStatus-%E2%89%A5%202.26.12.011-1a1a1d?style=flat-square&labelColor=0a0a0b&color=7ec9a9" alt="DStatus >= 2.26.12.011">
   <img src="https://img.shields.io/badge/Stack-React%2019%20%C2%B7%20TypeScript%20%C2%B7%20WebGL-1a1a1d?style=flat-square&labelColor=0a0a0b&color=7daef2" alt="Tech Stack">
   <a href="https://mjj.co.fo/"><img src="https://img.shields.io/badge/Live%20Demo-mjj.co.fo-f0b35a?style=flat-square" alt="Live Demo"></a>
 </p>
@@ -110,7 +110,7 @@
 
 ## 🚀 安装主题
 
-> 适用环境：带有主题 SDK 的 **DStatus `>= 2.26.10`**。  
+> 适用于 **DStatus 2.26.12.011 正式版及以上**，本地构建需要 Node.js 20 或以上版本。
 > 如果已从 [GitHub Releases](https://github.com/CarterLeo652/dstatus-theme-obsidian-aura/releases) 下载好 ZIP 安装包，可直接跳到第 2 步。
 
 1. **构建主题 ZIP 包**（在仓库根目录执行，产物生成于 `out/obsidian-aura-<版本号>.zip`）：
@@ -120,8 +120,8 @@
    npm run pack
    ```
 
-2. **上传并预览**：登录 DStatus 后台 → **插件** → **上传自制主题**，选择生成的 ZIP 文件。
-3. **确认启用**：先点击 **预览** 使用站点真实数据核对效果，确认无误后点击 **启用** 即可面向访客生效。
+2. **上传安装包**。进入后台「插件 → 已安装 → 主题」，选择「上传自制主题」。**如果已启用同 ID 的主题，上传替换会立即影响访客。** 升级前请保留旧版 ZIP。需要私下试用时，先换用独立主题 ID 打包。
+3. **配置外观**。首次安装可先预览再启用。主题设置支持强调色、星空密度和亮度、地球旋转、地区悬停定位、动效、低功耗模式、统计栏和紧凑卡片等选项。主题固定使用深色外观，默认采用黑金配色。系统或访客的明暗偏好不会改变主题底色。
 
 💡 *提示：随时可在站点地址后追加 `/?ds_theme=off` 临时切换回官方前端做对照。*
 
@@ -130,25 +130,24 @@
 ## 🛠️ 本地开发与调试
 
 ```bash
-# 安装依赖
-npm install
-
-# 连接你的 DStatus 主控地址并启动热更新开发服务器
+npm ci
+npm run dev
+# 指定主控联调时使用
 DSTATUS_TARGET=https://你的主控地址 npm run dev
 
-# 如主控升级了主题 SDK，可同步拉取最新类型定义
-DSTATUS_TARGET=https://你的主控地址 npm run types
+# 从 CLI 内置 SDK 同步类型，或指定目标主控
+npm run types
+npm run types -- --target https://你的主控地址
+
+npm run build
+npm run check
+npm run check:browser
+npm run pack
 ```
 
-启动后访问 `http://localhost:5173`。可在 URL 后追加 `?ds_mock=<场景>` 快速预览各类边缘状态：
+开发服务器默认访问 `http://localhost:5173`。它会探测本机 5555 端口的主控，未连通时使用离线沙箱。也可在「DS 开发」面板切换数据源。沙箱包含 11 台示例节点，覆盖离线、过期、多盘、双栈等场景。通过 `?__sandbox_fault=empty` 测试空站点，将参数值换成 `disconnect`、`error`、`denied` 可测试断连、读取失败和无权限。
 
-| 参数 | 预览场景 |
-| :--- | :--- |
-| `?ds_mock=warning` | 高占用告警与首页健康详情弹窗 |
-| `?ds_mock=offline` | 节点全部离线状态 |
-| `?ds_mock=empty` | 空站点（无节点）占位状态 |
-| `?ds_mock=disconnect` | 实时连接断开 / 重连横幅 |
-| `?ds_mock=error` / `?ds_mock=denied` | 读取失败重试与访客无权提示 |
+浏览器检查使用当前 `dist/`，需先构建。若未自动检测到 Chromium，可通过 `DSTATUS_CHROME_PATH` 指定浏览器路径。
 
 ---
 

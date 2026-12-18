@@ -1,3 +1,5 @@
+import { defaultCurves } from "../utils/networkCurves";
+import { reduceMotion } from "../themeSettings";
 import {
   Activity,
   AlertTriangle,
@@ -51,6 +53,7 @@ import type {
   NodeNetworkHistoryValue,
   TrafficBucket,
   PlatformView,
+  StreamingFamilyValue,
   TrafficGranularity,
 } from "../dstatus-theme";
 import { getDs, useDisplayedWindow, useResource, useStore } from "../sdk";
@@ -927,7 +930,6 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
 
   useEffect(() => {
     pendingNodeNavRef.current = null;
-    setSelectedTargetIds([]);
     setOtherDisksOpen(false);
     setOtherNicsOpen(false);
     setAllSignalsOpen(false);
@@ -1070,7 +1072,7 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
     lastPaneAnimRef.current?.cancel();
     lastPaneAnimRef.current = null;
     if (!pageTransitions) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (reduceMotion()) return;
 
     const ease = "cubic-bezier(0.22, 1, 0.36, 1)";
     const cfg =
@@ -1291,7 +1293,9 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
 
   useLayoutEffect(() => () => targetAnchorCleanupRef.current?.(), [sid, activeTab, netMetric, netRange]);
 
+  const pendingTarget = useRef(query?.target);
   const toggleNetTarget = (tid: string) => {
+    pendingTarget.current = undefined;
     pinTargetGrid();
     setSelectedTargetIds((prev) => {
       if (prev.includes(tid)) return prev.filter((id) => id !== tid);
@@ -1308,6 +1312,25 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
     for (const [id, entry] of archivedReadings) directory.set(id, entry.target);
     return targetChoices(net?.targets ?? [], Array.from(directory.values()));
   }, [net?.targets, directoryRes.availability, directoryRes.data, archivedReadings]);
+
+  // Resolve the URL target once per navigation. Live IDs may differ from archive IDs.
+  useLayoutEffect(() => {
+    pendingTarget.current = query?.target;
+    setSelectedTargetIds([]);
+  }, [sid, query?.target]);
+
+  useLayoutEffect(() => {
+    const id = pendingTarget.current;
+    if (!id || !isNetRoute) return;
+    const match = rawNetTargets.find((t) => t.id === id || t.live?.targetId === id);
+    if (match) {
+      // A live-only ID can be remapped when the archive arrives. A known directory
+      // target is selectable even if this time window has no historical samples.
+      if (match.probeType == null && (netHistPending || directoryRes.phase === "loading")) return;
+      setSelectedTargetIds([match.id]);
+      pendingTarget.current = undefined;
+    }
+  }, [sid, query?.target, rawNetTargets, netHistPending, directoryRes.phase, isNetRoute]);
 
   const netTargets = useMemo(() => {
     if (!sortTargetsByIssue) return rawNetTargets;
@@ -1347,14 +1370,16 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
 
   const measuredTargets = useMemo(() => {
     const candidates = selectedTargetIds.length ? matchedHistTargets.map(({ item }) => item) : netHist?.targets ?? [];
-    return candidates
+    const lines = candidates
       .map((item) => ({
+        group: item.target.group, latency: item.summary.latencyMs, loss: item.summary.lossPct,
         id: item.target.id,
         label: targetNames.get(item.target.id) ?? item.target.name,
         data: netMetric === "loss" ? toLossSeries(item.successPct) : item.latencyMs,
       }))
       .filter((line) => line.data.some((v) => typeof v === "number" && Number.isFinite(v)));
-  }, [selectedTargetIds.length, matchedHistTargets, netHist?.targets, netMetric, targetNames]);
+    return selectedTargetIds.length ? lines : defaultCurves(lines, config.networkQuality);
+  }, [selectedTargetIds.length, matchedHistTargets, netHist?.targets, netMetric, targetNames, config.networkQuality]);
 
   const selectedColorMap = useSeriesPalette(sid,
     selectedTargetIds.length ? selectedTargetIds : measuredTargets.map((t) => t.id));
@@ -1416,7 +1441,15 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
     ].filter((row) => row.state !== "unknown");
   }, [ipRes.data?.signals]);
 
-  const allPlatforms = showIpTab && streamRes.availability === "ok" ? streamRes.data?.platforms ?? [] : [];
+  const stream = showIpTab && streamRes.availability === "ok" ? streamRes.data : null;
+  const [chosenFamily, setChosenFamily] = useState<StreamingFamilyValue["family"]>();
+  const families = stream?.families;
+  const outlet = families && families.length > 1
+    ? families.find((f) => f.family === chosenFamily) ?? families.find((f) => f.family === stream?.report?.family)
+      ?? families.find((f) => f.report) ?? families[0]
+    : null;
+  const reportView = outlet ?? stream;
+  const allPlatforms = reportView?.platforms ?? [];
   const changedPlatforms = useMemo(
     () => allPlatforms.filter(isPlatformChanged),
     [allPlatforms],
@@ -1428,34 +1461,62 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
 
   // Reset hidden category filters when switching nodes or when a category (changes / ai) becomes empty.
   useEffect(() => {
+    setChosenFamily(undefined);
     setStreamTab("popular");
     setStreamStatus("all");
     setStreamSearch("");
   }, [sid]);
 
   useEffect(() => {
-    if (!streamRes.data?.report) return;
+    if (!reportView?.report) return;
     if (streamTab === "changes" && changedPlatforms.length === 0) {
       setStreamTab("popular");
     } else if (streamTab === "ai" && aiCount === 0) {
       setStreamTab("popular");
     }
-  }, [streamRes.data?.report, streamTab, changedPlatforms.length, aiCount]);
+  }, [reportView?.report, streamTab, changedPlatforms.length, aiCount]);
 
-  const streamStore = useMemo(() => showIpTab && streamRes.availability === "ok" && streamRes.data?.report
+  // SDK query() only filters the primary report. Never use its rows or counts for another exit.
+  const streamStore = useMemo(() => !outlet && stream?.report
     ? handle.streamingUnlock.query({
         category: streamTab,
         status: streamStatus,
         search: streamSearch.trim(),
       })
-    : null, [showIpTab, streamRes.availability, streamRes.data?.report?.id, handle, streamTab, streamStatus, streamSearch]);
+    : null, [outlet, stream?.report?.id, handle, streamTab, streamStatus, streamSearch]);
   const streamQueryRes = useResource(streamStore);
-  const filteredPlatforms = streamQueryRes.availability === "ok" ? streamQueryRes.data?.platforms ?? [] : [];
-  const streamStatusCounts = streamQueryRes.availability === "ok" ? streamQueryRes.data?.statusCounts : null;
+  const familyQuery = useMemo(() => {
+    if (!outlet) return null;
+    const search = streamSearch.trim().toLowerCase();
+    const statusCounts = { all: 0, ok: 0, partial: 0, no: 0, unknown: 0 };
+    const platforms = outlet.platforms.filter((p) => {
+      if (streamTab === "popular" && !p.popular) return false;
+      if (streamTab === "ai" && !p.ai) return false;
+      if (streamTab === "changes" && !isPlatformChanged(p)) return false;
+      if (search && ![p.name, p.current.region].some((v) => v?.toLowerCase().includes(search))) return false;
+      statusCounts.all++;
+      statusCounts[p.current.kind]++;
+      return streamStatus === "all" || streamStatus === p.current.kind;
+    });
+    return { platforms, statusCounts };
+  }, [outlet, streamSearch, streamTab, streamStatus]);
+  const streamResult = familyQuery ?? (streamQueryRes.availability === "ok" ? streamQueryRes.data : null);
+  const filteredPlatforms = streamResult?.platforms ?? [];
+  const streamStatusCounts = streamResult?.statusCounts;
+  const comparison = useMemo(() => {
+    if (!outlet) return stream?.comparison;
+    if (!outlet.platforms.some((p) => p.change !== "incomparable")) return null;
+    return {
+      available: true, changes: changedPlatforms.length,
+      gained: changedPlatforms.filter((p) => p.change === "gained").length,
+      lost: changedPlatforms.filter((p) => p.change === "lost").length,
+      other: changedPlatforms.filter((p) => p.change === "other").length,
+    };
+  }, [outlet, stream?.comparison, changedPlatforms]);
 
   const streamOrderKey = useMemo(
-    () => `${streamTab}:${streamStatus}:${filteredPlatforms.map((p) => p.id).join(",")}`,
-    [streamTab, streamStatus, filteredPlatforms],
+    () => `${outlet?.family}:${streamTab}:${streamStatus}:${filteredPlatforms.map((p) => p.id).join(",")}`,
+    [outlet?.family, streamTab, streamStatus, filteredPlatforms],
   );
   useFlipGrid(streamGridRef, streamOrderKey, {
     dataAttr: "platform-id",
@@ -1589,7 +1650,7 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
     const access = detailRes.availability !== "ok" ? detailRes.availability : viewRes.availability;
     const error = detailRes.error ?? viewRes.error;
     const message =
-      access !== "ok"
+      access !== "ok" && error?.code !== "NOT_FOUND"
         ? fm.availability(access).text
         : error
           ? fm.error(error).text
@@ -1655,7 +1716,9 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
   const mainDisk = detail?.disks?.[0] ?? null;
   const resetText = activeTraffic ? fm.trafficReset(activeTraffic).text : "";
 
-  const hasIspData = Boolean(net?.isps?.some((isp) => isp.latencyMs != null));
+  const hasIspData = Boolean(net?.isps?.some((isp) =>
+    isp.latencyMs != null || isp.lossPct != null || isp.unresponsive,
+  ));
   const formatTraffic = (value: number | null | undefined) =>
     fm.bytes(value ?? null, activeTraffic?.unitBase ?? node.traffic.unitBase).text;
 
@@ -1681,7 +1744,7 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
         node.purchase.specs.trafficUnlimited
           ? "不限流量"
           : node.purchase.specs.trafficLimit != null
-            ? `${fm.bytes(node.purchase.specs.trafficLimit).text}/月`
+            ? `周期流量 ${fm.bytes(node.purchase.specs.trafficLimit, node.traffic.unitBase).text}`
             : null,
       ].filter(Boolean)
     : [];
@@ -1690,6 +1753,9 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
     loadTone(node.cpu.usage) === "bad" ? "#ff4d12" : loadTone(node.cpu.usage) === "warn" ? "#f0b35a" : "#7ec9a9";
   const memToneColor =
     loadTone(node.memory?.usage) === "bad" ? "#ff4d12" : loadTone(node.memory?.usage) === "warn" ? "#f0b35a" : "#7daef2";
+  const distinctDisk = node.fullestDisk?.total != null && node.fullestDisk.total !== node.disk?.total
+    ? node.fullestDisk : null;
+  const diskUsed = distinctDisk ? distinctDisk.used : node.disk?.used;
   const diskUsageVal = node.fullestDisk?.percent ?? node.disk?.usage ?? mainDisk?.usage ?? null;
   const diskToneColor =
     loadTone(diskUsageVal) === "bad" ? "#ff4d12" : loadTone(diskUsageVal) === "warn" ? "#f0b35a" : "#a994e8";
@@ -1915,7 +1981,7 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                     </div>
                     {hasSwap && node.swap && (
                       <div className="aura-tel-sub tone-nebula">
-                        Swap {Math.round(node.swap.usage ?? 0)}% · {fm.bytes(Math.max(0, node.swap.used ?? 0)).text} / {fm.bytes(node.swap.total ?? 0).text}
+                        Swap {fm.percent(node.swap.usage, 0).text} · {fm.bytes(node.swap.used).text} / {fm.bytes(node.swap.total).text}
                       </div>
                     )}
                   </div>
@@ -1933,7 +1999,8 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                 <div className="aura-tel-head">
                   <span className="aura-tel-k">硬盘</span>
                   <span className="aura-tel-meta">
-                    {node.disk?.total != null ? `合计 ${fm.bytes(node.disk.total).text}` : "—"}
+                    {distinctDisk ? `${distinctDisk.mount || "最满盘"} · ${fm.bytes(distinctDisk.total).text}`
+                      : node.disk?.total != null ? `合计 ${fm.bytes(node.disk.total).text}` : "—"}
                   </span>
                 </div>
                 <div className="aura-tel-body">
@@ -1945,7 +2012,7 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                       />
                     </div>
                     <div className="aura-tel-sub">
-                      已用 {node.disk?.used != null ? fm.bytes(Math.max(0, node.disk.used)).text : "—"}
+                      已用 {diskUsed != null ? fm.bytes(diskUsed).text : "—"}
                     </div>
                   </div>
                   <MetricRing pct={diskUsageVal} color={diskToneColor} label="DSK" />
@@ -2352,9 +2419,9 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                           {nic.isVirtual ? <span className="tone-muted"> · 虚拟</span> : null}
                         </span>
                         <span className="aura-other-disk-val">
-                          <span className="tone-gold">↓ {fm.bytes(Math.max(0, nic.inTotal ?? 0)).text}</span>
+                          <span className="tone-gold">↓ {fm.bytes(nic.inTotal).text}</span>
                           {" · "}
-                          <span className="tone-ice">↑ {fm.bytes(Math.max(0, nic.outTotal ?? 0)).text}</span>
+                          <span className="tone-ice">↑ {fm.bytes(nic.outTotal).text}</span>
                         </span>
                       </div>
                     ))}
@@ -2589,6 +2656,9 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                   </div>
                   <div className="aura-ip-geo-badges">
                     {node.protocol && <span className="aura-proto-pill">{fm.protocol(node.protocol).text}</span>}
+                    {ipRes.data.location.timezone && (
+                      <span className="tone-muted">{ipRes.data.location.timezone}</span>
+                    )}
                     {ipRes.data.location.matchesNodeRegion === false && (
                       <span className="aura-ip-note tone-warn">与标注地区不同</span>
                     )}
@@ -2739,14 +2809,25 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                       <Tv size={13} className="tone-gold" />
                     </span>
                     <span>平台解锁结果</span>
-                    {streamRes.data?.report?.checkedAt != null && (
+                    {outlet && (
+                      <SlidingPillGroup activeKey={outlet.family} className="aura-pills">
+                        {families?.map(({ family }) => (
+                          <button key={family} type="button" aria-pressed={outlet.family === family}
+                            className={`aura-mini-chip ${outlet.family === family ? "is-active" : ""}`}
+                            onClick={() => setChosenFamily(family)}>
+                            {{ ipv4: "IPv4", ipv6: "IPv6", dual: "双栈", unknown: "未知出口" }[family]}
+                          </button>
+                        ))}
+                      </SlidingPillGroup>
+                    )}
+                    {reportView?.report?.checkedAt != null && (
                       <span className="aura-panel-meta">
-                        · {fm.relative(streamRes.data.report.checkedAt).text}
+                        · {fm.relative(reportView.report.checkedAt).text}
                       </span>
                     )}
                   </div>
 
-                  {streamRes.data?.report && (
+                  {reportView?.report && (
                     <SlidingPillGroup activeKey={streamTab} className="aura-pills aura-stream-cat-pills">
                       <button
                         type="button"
@@ -2755,7 +2836,7 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                         onClick={() => setStreamTab("popular")}
                       >
                         <span>常用</span>
-                        <span className="aura-pill-count">{streamRes.data.popularCounts.total}</span>
+                        <span className="aura-pill-count">{reportView.popularCounts.total}</span>
                       </button>
                       <button
                         type="button"
@@ -2793,39 +2874,40 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                   )}
                 </div>
 
-                {streamRes.data?.report && (
+                {outlet?.skipped && <div className="tone-muted">最近一次检测跳过了该出口{outlet.report ? "，以下为上次报告" : ""}</div>}
+                {reportView?.report && (
                   <div className="aura-stream-kpi-3">
                     <div className="aura-stream-kpi-card">
                       <div className="aura-kv-k">可用平台</div>
                       <div className="aura-stream-kpi-val">
-                        <strong className="tone-good">{streamRes.data.counts.available}</strong>
-                        <span className="tone-muted"> / {streamRes.data.counts.total}</span>
+                        <strong className="tone-good">{reportView.counts.available}</strong>
+                        <span className="tone-muted"> / {reportView.counts.total}</span>
                       </div>
                       <div className="aura-stream-kpi-sub">
-                        {streamRes.data.counts.unavailable} 不可用 · {streamRes.data.counts.restricted} 受限
+                        {reportView.counts.unavailable} 不可用 · {reportView.counts.restricted} 受限
                       </div>
                     </div>
                     <div className="aura-stream-kpi-card">
                       <div className="aura-kv-k">常用平台</div>
                       <div className="aura-stream-kpi-val">
-                        <strong>{streamRes.data.popularCounts.available}</strong>
-                        <span className="tone-muted"> / {streamRes.data.popularCounts.total}</span>
+                        <strong>{reportView.popularCounts.available}</strong>
+                        <span className="tone-muted"> / {reportView.popularCounts.total}</span>
                       </div>
                       <div className="aura-stream-kpi-sub">
-                        {streamRes.data.popularCounts.unavailable + streamRes.data.popularCounts.restricted} 项不可用或受限
+                        {reportView.popularCounts.unavailable + reportView.popularCounts.restricted} 项不可用或受限
                       </div>
                     </div>
                     <div className="aura-stream-kpi-card">
                       <div className="aura-kv-k">本次变化</div>
                       <div className="aura-stream-kpi-val">
-                        <strong className={streamRes.data.comparison.changes ? "tone-gold" : ""}>
-                          {streamRes.data.comparison.available ? (streamRes.data.comparison.changes ?? 0) : "—"}
+                        <strong className={comparison?.changes ? "tone-gold" : ""}>
+                          {comparison?.available ? (comparison?.changes ?? 0) : "—"}
                         </strong>
                       </div>
                       <div className="aura-stream-kpi-sub">
-                        {streamRes.data.comparison.available ? (
+                        {comparison?.available ? (
                           (() => {
-                            const cmp = streamRes.data.comparison;
+                            const cmp = comparison;
                             const gained = cmp.gained ?? 0;
                             const lost = cmp.lost ?? 0;
                             const totalChanges = cmp.changes ?? 0;
@@ -2852,7 +2934,7 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                   label="解锁报告"
                 />
 
-                {streamRes.data?.report && (
+                {reportView?.report && (
                   <div className="aura-stream-toolbar">
                     <div className="aura-stream-status-pills">
                       {(
@@ -2915,8 +2997,8 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                   </div>
                 )}
 
-                <FluidHeightBox morphKey={`${streamTab}:${streamStatus}:${streamSearch}:${filteredPlatforms.length}`}>
-                  {!streamRes.data?.report ? (
+                <FluidHeightBox morphKey={`${outlet?.family}:${streamTab}:${streamStatus}:${streamSearch}:${filteredPlatforms.length}`}>
+                  {!reportView?.report ? (
                     <EmptyResource
                       resource={streamRes}
                       emptyText={
@@ -2952,7 +3034,7 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                                 ? "变为不可用"
                                 : p.change === "other"
                                   ? "地区/状态变化"
-                                  : "保持不变";
+                                  : p.change === "incomparable" ? "暂无对比" : "保持不变";
                           const changeTone =
                             p.change === "gained" ? "tone-good" : p.change === "lost" ? "tone-bad" : p.change === "other" ? "tone-warn" : "tone-muted";
                           return (
@@ -3014,8 +3096,8 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
             {net.isps.map((isp) => (
               <div key={isp.code} className="aura-kv-item">
                 <div className="aura-isp-head">
-                  <div className="aura-kv-k">{isp.isp}</div>
-                  {isp.route && (
+                  <div className="aura-kv-k" title={isp.isp}>{isp.isp}</div>
+                  {config.home.ispRouteEnabled !== false && isp.route && (
                     <span
                       className="aura-isp-route-badge"
                       data-tier={isp.route.tier}
@@ -3030,7 +3112,9 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                   )}
                 </div>
                 <div className={`aura-kv-v aura-lat-val tone-${pingTone(isp.latencyMs, isp.latencySeverity)}`}>
-                  <MetricValue value={isp.latencyMs} format={(v) => fm.latency(Math.max(0, v)).text} />
+                  {isp.unresponsive && isp.latencyMs == null
+                    ? "无响应"
+                    : <MetricValue value={isp.latencyMs} format={(v) => fm.latency(Math.max(0, v)).text} />}
                 </div>
                 <div style={{ fontSize: 10.5, color: "var(--text-muted)", marginTop: 2 }}>
                   丢包 <MetricValue value={isp.lossPct} format={(v) => fm.loss(Math.max(0, v)).text} />
@@ -3125,6 +3209,7 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                   <InteractiveChart
                     revealOnMount
                     selectionKey={`${sid}:${historyRange}:${netMetric}`}
+                    tooltipLimit={config.networkQuality.tooltipLimit}
                     selectedSeriesIds={selectedTargetIds}
                     referenceLines={chartRefLines}
                     emptyState={selectedTargetIds.length > 0 ? (
@@ -3219,6 +3304,7 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                       className={`aura-mini-chip ${showAllTargets ? "is-active" : ""}`}
                       aria-pressed={showAllTargets}
                       onClick={() => {
+                        pendingTarget.current = undefined;
                         pinTargetGrid();
                         setSelectedTargetIds([]);
                       }}

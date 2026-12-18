@@ -1,3 +1,4 @@
+import { reduceMotion } from "../themeSettings";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 interface FlipGridOptions {
@@ -68,7 +69,7 @@ export function useFlipGrid(
       return;
     }
 
-    const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+    const reduced = reduceMotion();
     const selector = `[data-${dataAttr}]`;
     const items = Array.from(container.querySelectorAll<HTMLElement>(selector));
     // React has already reordered the DOM. Capture each interrupted animation's

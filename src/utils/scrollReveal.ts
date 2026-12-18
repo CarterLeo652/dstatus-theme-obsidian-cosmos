@@ -1,3 +1,4 @@
+import { reduceMotion } from "../themeSettings";
 import { useEffect, type RefObject } from "react";
 
 /**
@@ -20,7 +21,7 @@ export function useScrollReveal(
     if (els.length === 0) return;
 
     const reduced =
-      Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) ||
+      reduceMotion() ||
       typeof IntersectionObserver === "undefined";
 
     if (reduced) {

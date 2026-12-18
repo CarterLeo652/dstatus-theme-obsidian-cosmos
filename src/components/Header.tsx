@@ -1,3 +1,4 @@
+import { reduceMotion } from "../themeSettings";
 import { Eye, EyeOff, LogIn, Settings } from "lucide-react";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RouteValue, ThemeConfig } from "../dstatus-theme";
@@ -428,6 +429,12 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
                 </div>
               </div>
 
+              {assetPreview.purchasePremium && assetPreview.purchasePremium.count > 0 && (
+                <div className="aura-popover-footnote">
+                  收机溢价 {hideCash ? "••••" : fmtMoney(assetPreview.purchasePremium.totalCny)}
+                  {assetPreview.purchasePremium.missing > 0 && ` · ${assetPreview.purchasePremium.missing} 台缺汇率`}
+                </div>
+              )}
               {(assetPreview.renewal.total > 0 || assetPreview.missingRateNodeCount > 0) && (
                 <div className="aura-popover-footnote">
                   {assetPreview.renewal.total > 0 && (
@@ -656,7 +663,7 @@ export const Header = memo(function Header({
       }
       applyBox(next);
       navThumbBoxRef.current = next;
-      if (!from || (!glide && !running) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      if (!from || (!glide && !running) || reduceMotion()) return;
       // Pure GPU compositor animation (transform-only: zero layout/paint, zero backdrop-filter stall!)
       const scaleX = next.w > 0 ? from.w / next.w : 1;
       const anim = thumb.animate(
@@ -712,6 +719,7 @@ export const Header = memo(function Header({
           <a
             href={ds.router.href("service-status")}
             className="aura-brand"
+            aria-label={standaloneTitle}
             onClick={(e) => {
               if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
@@ -771,6 +779,7 @@ export const Header = memo(function Header({
           <a
             href={config.navigation.logoHref || "/"}
             className="aura-brand"
+            aria-label={config.site.name}
             onClick={(e) => {
               if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
@@ -868,12 +877,12 @@ export const Header = memo(function Header({
           />
 
           {config.viewer.signedIn ? (
-            <a href="/admin" className="aura-hdr-action" title="进入管理后台">
+            <a href={config.viewer.adminHref || "/admin"} data-reload="" className="aura-hdr-action" title="进入管理后台" aria-label="进入管理后台">
               <Settings size={13} />
               <span>管理</span>
             </a>
           ) : config.viewer.canLogin ? (
-            <a href={config.viewer.loginHref || "/login"} className="aura-hdr-action" title="管理员登录">
+            <a href={config.viewer.loginHref || "/login"} data-reload="" className="aura-hdr-action" title="管理员登录" aria-label="管理员登录">
               <LogIn size={13} />
               <span>登录</span>
             </a>

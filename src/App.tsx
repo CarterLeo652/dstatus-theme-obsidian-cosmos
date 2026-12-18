@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CosmicWebGL, type NavDirection } from "./components/CosmicWebGL";
 import { Footer } from "./components/Footer";
 import { Header } from "./components/Header";
@@ -7,6 +7,7 @@ import { NetworkQualityPage } from "./pages/NetworkQualityPage";
 import { NodePage } from "./pages/NodePage";
 import { ServiceStatusPage } from "./pages/ServiceStatusPage";
 import type { RouteValue } from "./dstatus-theme";
+import { applySettings, readSettings, ThemeSettings } from "./themeSettings";
 import { getDs, useResource, useStore } from "./sdk";
 import { markColdRevealSpent, type PageRevealMode } from "./utils/coldReveal";
 import { useRangeParams } from "./utils/routeQuery";
@@ -24,7 +25,9 @@ export function App() {
   const config = configRes.data ?? ds.config;
   const route = useStore(ds.router.route);
   const rangeParams = useRangeParams(route);
-  const appearance = useStore(ds.appearance);
+  const settings = useMemo(() => readSettings(config.themeSettings, config.home.ispRouteEnabled !== false),
+    [config.themeSettings, config.home.ispRouteEnabled]);
+  useLayoutEffect(() => applySettings(settings), [settings]);
   const conn = useStore(ds.connection);
 
   const [hideCash, setHideCash] = useState<boolean>(() =>
@@ -58,8 +61,6 @@ export function App() {
   }
 
   useEffect(() => {
-    document.documentElement.style.colorScheme = "dark";
-    document.body.style.backgroundColor = "#0a0a0b";
     return installSmoothScroll();
   }, []);
 
@@ -69,6 +70,7 @@ export function App() {
   }, [routeKey]);
 
   useEffect(() => {
+    if (settings.staticMotion) return;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const onClick = (event: MouseEvent) => {
       if (!event.isTrusted || event.button !== 0 || reducedMotion.matches) return;
@@ -92,7 +94,7 @@ export function App() {
     };
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
-  }, []);
+  }, [settings.staticMotion]);
 
   const toggleCash = useCallback(() => {
     setHideCash((prev) => {
@@ -109,7 +111,7 @@ export function App() {
     [ds],
   );
 
-  const pageTransitions = appearance.pageTransitions !== false;
+  const pageTransitions = !settings.staticMotion;
   const revealMode: PageRevealMode = !pageTransitions
     ? "off"
     : navDir === "init"
@@ -120,75 +122,77 @@ export function App() {
   const stageKey = route.page === "node" ? "node" : routeKey;
 
   return (
-    <div className="aura-app">
-      <CosmicWebGL routeKey={routeKey} navDir={navDir} pageTransitions={pageTransitions} />
+    <ThemeSettings.Provider value={settings}>
+      <div className="aura-app">
+        {settings.stars && <CosmicWebGL routeKey={routeKey} navDir={navDir} pageTransitions={pageTransitions} />}
 
-      <Header
-        config={config}
-        route={route}
-        hideCash={hideCash}
-        onToggleCash={toggleCash}
-        onOpenNode={openNode}
-      />
+        <Header
+          config={config}
+          route={route}
+          hideCash={hideCash}
+          onToggleCash={toggleCash}
+          onOpenNode={openNode}
+        />
 
-      {showConnBanner && (
+        {showConnBanner && (
+          <div
+            className={`aura-conn-banner ${conn.state === "offline" ? "is-bad" : "is-warn"}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className={`aura-dot is-pulse ${conn.state === "offline" ? "is-bad" : "is-warn"}`} />
+            <span>
+              {conn.state === "offline"
+                ? "实时连接已断开，当前展示上次缓存数据，等待网络恢复..."
+                : "正在重新建立实时遥测连接..."}
+            </span>
+          </div>
+        )}
+
         <div
-          className={`aura-conn-banner ${conn.state === "offline" ? "is-bad" : "is-warn"}`}
-          role="status"
-          aria-live="polite"
+          key={stageKey}
+          className={`cw-page-stage ${
+            pageTransitions && navDir !== "init" && route.page === "other"
+              ? `is-fallback-route is-dir-${navDir}`
+              : ""
+          }`.trim()}
         >
-          <span className={`aura-dot is-pulse ${conn.state === "offline" ? "is-bad" : "is-warn"}`} />
-          <span>
-            {conn.state === "offline"
-              ? "实时连接已断开，当前展示上次缓存数据，等待网络恢复..."
-              : "正在重新建立实时遥测连接..."}
-          </span>
+          {route.page === "home" && <HomePage config={config} onOpenNode={openNode} revealMode={revealMode} />}
+
+          {route.page === "node" && route.params.sid && (
+            <NodePage
+              sid={route.params.sid}
+              requestedTab={rangeParams.tab}
+              query={rangeParams.query}
+              hideCash={hideCash}
+              pageTransitions={pageTransitions}
+              revealMode={revealMode}
+            />
+          )}
+
+          {route.page === "network-quality" && <NetworkQualityPage query={rangeParams.query} revealMode={revealMode} />}
+
+          {route.page === "service-status" && <ServiceStatusPage serviceKey={route.params.key} query={rangeParams.query} revealMode={revealMode} />}
+
+          {route.page === "other" && (
+            <main className="aura-main">
+              <div className="aura-panel" style={{ padding: 40, textAlign: "center" }}>
+                <div style={{ fontSize: 16, fontWeight: 700 }}>页面未找到</div>
+                <button
+                  type="button"
+                  className="aura-pill-btn is-active"
+                  style={{ marginTop: 14 }}
+                  onClick={() => ds.router.navigate(ds.router.href(route.layout === "standalone" ? "service-status" : "home"))}
+                >
+                  {route.layout === "standalone" ? "返回服务状态" : "返回首页"}
+                </button>
+              </div>
+            </main>
+          )}
         </div>
-      )}
 
-      <div
-        key={stageKey}
-        className={`cw-page-stage ${
-          pageTransitions && navDir !== "init" && route.page === "other"
-            ? `is-fallback-route is-dir-${navDir}`
-            : ""
-        }`.trim()}
-      >
-        {route.page === "home" && <HomePage config={config} onOpenNode={openNode} revealMode={revealMode} />}
-
-        {route.page === "node" && route.params.sid && (
-          <NodePage
-            sid={route.params.sid}
-            requestedTab={rangeParams.tab}
-            query={rangeParams.query}
-            hideCash={hideCash}
-            pageTransitions={pageTransitions}
-            revealMode={revealMode}
-          />
-        )}
-
-        {route.page === "network-quality" && <NetworkQualityPage query={rangeParams.query} revealMode={revealMode} />}
-
-        {route.page === "service-status" && <ServiceStatusPage serviceKey={route.params.key} query={rangeParams.query} revealMode={revealMode} />}
-
-        {route.page === "other" && (
-          <main className="aura-main">
-            <div className="aura-panel" style={{ padding: 40, textAlign: "center" }}>
-              <div style={{ fontSize: 16, fontWeight: 700 }}>页面未找到</div>
-              <button
-                type="button"
-                className="aura-pill-btn is-active"
-                style={{ marginTop: 14 }}
-                onClick={() => ds.router.navigate(ds.router.href("home"))}
-              >
-                返回首页
-              </button>
-            </div>
-          </main>
-        )}
+        <Footer config={config} route={route} />
       </div>
-
-      <Footer config={config} route={route} />
-    </div>
+    </ThemeSettings.Provider>
   );
 }

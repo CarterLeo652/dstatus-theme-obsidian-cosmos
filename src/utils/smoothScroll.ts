@@ -1,3 +1,4 @@
+import { reduceMotion } from "../themeSettings";
 /**
  * Zero-twitch damped smooth wheel scrolling for desktop pages.
  *
@@ -21,7 +22,7 @@ function maxScrollY(): number {
 }
 
 function prefersReducedMotion(): boolean {
-  return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  return reduceMotion();
 }
 
 function hasScrollableAncestor(el: HTMLElement | null, deltaY: number): boolean {
