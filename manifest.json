@@ -1,12 +1,13 @@
 {
   "format": 1,
   "type": "theme",
-  "id": "obsidian-aura",
+  "id": "obsidian-cosmos",
   "name": "Obsidian Cosmos · 深空星海",
-  "version": "1.2.3",
-  "homepage": "https://github.com/CarterLeo652/dstatus-theme-obsidian-aura",
+  "version": "1.0.0",
+  "homepage": "https://github.com/CarterLeo652/dstatus-theme-obsidian-cosmos",
   "description": "黑金配色的服务器监控主题。在星图上查看节点分布，跟踪资源占用、三网延迟与服务状态。",
-  "author": "Obsidian Studio",
+  "author": "Colex",
+  "license": "MIT",
   "theme": {
     "schema": 2,
     "targets": {

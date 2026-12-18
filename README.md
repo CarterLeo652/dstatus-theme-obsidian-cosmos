@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/readme/compatibility.svg" width="450" alt="主题 v1.2.3，要求 DStatus 2.26.12.011 或更高版本，使用 Theme SDK v1">
+  <img src="docs/readme/compatibility.svg" width="450" alt="主题 v1.0.0，要求 DStatus 2.26.12.011 或更高版本，使用 Theme SDK v1">
 </p>
 
 <p align="center">
@@ -101,14 +101,14 @@
 
 ## 🚀 快速安装
 
-需要 **DStatus 2.26.12.011 或更高版本**。已有主题安装包可直接上传。
+[**下载 v1.0.0 安装包 ↓**](https://github.com/CarterLeo652/dstatus-theme-obsidian-cosmos/releases/download/v1.0.0/obsidian-cosmos-1.0.0.zip) · 需要 **DStatus 2.26.12.011 或更高版本**。
 
 <details>
 <summary>📦 <strong>从源码打包</strong> · 需要 Node.js 20 或更高版本</summary>
 
 ```bash
-git clone https://github.com/CarterLeo652/dstatus-theme-obsidian-aura.git
-cd dstatus-theme-obsidian-aura
+git clone https://github.com/CarterLeo652/dstatus-theme-obsidian-cosmos.git
+cd dstatus-theme-obsidian-cosmos
 npm ci
 npm run pack
 ```
@@ -117,11 +117,13 @@ npm run pack
 
 </details>
 
-1. **上传**　打开后台 **插件 → 已安装 → 主题 → 上传自制主题**，选择 `out/obsidian-aura-1.2.3.zip`。
+1. **上传**　打开后台 **插件 → 已安装 → 主题 → 上传自制主题**，选择 `obsidian-cosmos-1.0.0.zip`。
 2. **预览**　确认导航、节点与服务状态。访客可见的字段、页签和探测结果由主控设置与权限决定。
 3. **启用**　确认后启用主题。需要临时查看官方界面时，访问站点的 `/?ds_theme=off`。
 
 > [!IMPORTANT]
+> 从内测版迁移时，首次公开版使用新 ID `obsidian-cosmos`，请重新安装、配置并启用，旧版设置不会自动迁移。
+>
 > **升级前请保留旧版安装包。** 上传相同 ID 的主题会替换已安装的版本，访客可能立即看到变化。
 
 ## 🎨 外观与动效
@@ -161,3 +163,7 @@ npm run check:browser
 </details>
 
 [SDK 指南](docs/SDK.md) · [常见配方](docs/配方.md) · [站长配置与访客功能](docs/官方功能清单.md)
+
+---
+
+<p align="center">由 <strong>Colex</strong> 设计与开发 · <a href="LICENSE">MIT</a> · <a href="public/NOTICES.txt">第三方许可</a> · <a href="https://github.com/CarterLeo652/dstatus-theme-obsidian-cosmos/issues">反馈问题</a></p>

@@ -27,7 +27,7 @@ async function bootstrap() {
 }
 
 bootstrap().catch((err) => {
-  console.error("[obsidian-aura] Bootstrap failed:", err);
+  console.error("[obsidian-cosmos] Bootstrap failed:", err);
   const el = document.getElementById("app");
   if (el) {
     el.textContent = `主题加载失败，请刷新重试。${err instanceof Error ? err.message : String(err)}`;
