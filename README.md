@@ -1,158 +1,152 @@
-<p align="center">
-  <img src="docs/readme/cover.webp" alt="深空星海 · Obsidian Cosmos" width="100%">
-</p>
-
-<h1 align="center">🌌 Obsidian Cosmos · 深空星海</h1>
+[![深空星海 · Obsidian Cosmos，DStatus 纯深色监控主题](docs/readme/cover.webp)](https://mjj.co.fo/)
 
 <p align="center">
-  <strong>为 DStatus 打造的黑金深空天文台风服务器监控主题</strong><br>
-  在三维星图上俯瞰全球节点，实时追踪集群算力、三网波动与服务可用性 ✨
+  <strong>深空星海</strong> · DStatus 纯深色监控主题
 </p>
 
 <p align="center">
-  <a href="https://github.com/CarterLeo652/dstatus-theme-obsidian-aura/releases"><img src="https://img.shields.io/badge/Version-v1.2.3-f0b35a?style=flat-square&logo=github&logoColor=0a0a0b" alt="Version"></a>
-  <img src="https://img.shields.io/badge/DStatus-%E2%89%A5%202.26.12.011-1a1a1d?style=flat-square&labelColor=0a0a0b&color=7ec9a9" alt="DStatus >= 2.26.12.011">
-  <img src="https://img.shields.io/badge/Stack-React%2019%20%C2%B7%20TypeScript%20%C2%B7%20WebGL-1a1a1d?style=flat-square&labelColor=0a0a0b&color=7daef2" alt="Tech Stack">
-  <a href="https://mjj.co.fo/"><img src="https://img.shields.io/badge/Live%20Demo-mjj.co.fo-f0b35a?style=flat-square" alt="Live Demo"></a>
+  <a href="https://mjj.co.fo/"><strong>在线演示</strong></a> · <a href="#安装与升级">安装</a> · <a href="#手机预览">手机预览</a> · <a href="#外观设置">设置</a> · <a href="#本地开发">开发</a>
 </p>
 
-<p align="center">
-  <a href="https://mjj.co.fo/"><img src="docs/readme/demo.svg" width="94" alt="在线演示"></a>
-  &nbsp;
-  <a href="#-安装主题"><img src="docs/readme/install.svg" width="94" alt="安装主题"></a>
-  &nbsp;
-  <a href="#-移动端适配"><img src="docs/readme/mobile.svg" width="94" alt="手机预览"></a>
-</p>
+[![首页的三维地球、在线节点、资源统计与三网卡片](docs/screenshots/home.webp)](docs/screenshots/home.webp)
 
----
+**v1.2.3** · DStatus ≥ **2.26.12.011** · SDK **v1**
 
-## ✨ 视觉与交互亮点
+深空星海替换 DStatus 的访客首页、节点详情、网络质量和服务状态页。主控决定访客能看到哪些节点、字段和探测结果。所有界面截图均使用离线沙箱示例数据，点击图片可查看原图。
 
-| 维度 | 核心体验 |
-| :--- | :--- |
-| 🌌 **WebGL 3D 深空星网** | 原生 WebGL 渲染数万颗星尘、三维星云纤维与随机流星，自适应 60fps / 30fps 帧率并响应鼠标微视差 |
-| 🪐 **交互式 3D 星图地球** | 预编译全球轮廓与大圆飞线光轨，支持拖拽旋转、悬停定位与一键按地区筛选节点 |
-| 🎞️ **全链路流畅动效** | GPU 加速 `SmoothBar` 流体进度条、FLIP 卡片重排、滑块过渡与图表曲线平滑插值变形 |
-| 📡 **综合 / 三网双形态卡脚** | 首页卡片锁定 `40px` 等高切换：综合模式展示全宽 `24h 趋势` 光学曲线，三网模式展示 `3px × 24` 段三网状态光带 |
-| 📈 **高精度示波器曲线** | 黑曜石隔离圈精准光点、触摸拖拽与方向键无障碍读数、最多 6 条探测线路同轴对比 |
-| 🛡️ **完整适配站长配置** | 遵循 DStatus 主题 SDK 规范，兼容导航、节点页签、首页字段开关、服务状态独立单页与各类异常状态 |
+## 安装与升级
 
----
-
-## 🪐 首页总览与星图指挥台
-
-顶部集成在线节点计数、集群健康关注弹窗、可拖拽 **3D 星图地球** 与实时总吞吐量示波器波形；下方每张服务器卡片内置 CPU / 内存 / 磁盘流体遥测条、周期流量进度条，以及三列顶底齐平的 **综合延迟 · 丢包 · 全宽 `24h 趋势`** 光学微波形。
-
-[![首页总览：三维星图地球、集群吞吐量波形与服务器卡片](docs/screenshots/home.webp)](docs/screenshots/home.webp)
-
-### 📡 一键切换「综合 / 三网」光带模式
-
-点击工具栏的 **「综合 / 三网」** 切换按钮，配置了国内三网探测的节点会自动展开 **电信 · 联通 · 移动** 三通道读数与 `3px × 24` 段光学健康状态带，未配置三网的海外节点则优雅回退至综合曲线，高度严格锁定零跳动。
-
-[![首页卡片三网模式：电信/联通/移动 24 小时光学状态带](docs/screenshots/home-isp.webp)](docs/screenshots/home-isp.webp)
-
----
-
-## 📊 节点详情与多线路对照
-
-### ⚡ 实时硬件遥测与资源曲线
-
-展示节点硬件配置、实时网速、TCP/UDP 连接数、磁盘 I/O、多核 CPU 矩阵、流量账本柱状图、IP 情报风控与流媒体 / AI 解锁检测；带宽与 CPU / 内存 / SWAP 历史曲线支持 `10分` 至 `60天` 无刷新平滑过渡。
-
-[![节点详情页：系统信息与实时带宽/资源历史曲线](docs/screenshots/node-detail.webp)](docs/screenshots/node-detail.webp)
-
-### 🎯 三网及多目标延迟 / 丢包对比
-
-在 **「三网及目标延迟」** 面板中，默认叠绘全部目标曲线；点击任意探测目标 Chip 即可加入多线路对比（最多同时选择 **6 条**），并支持在 **延迟** 与 **丢包** 视图间丝滑切换，直观锁定丢包尖峰。
-
-[![节点详情三网及目标延迟对比：多线路同轴悬停读数](docs/screenshots/node-latency.webp)](docs/screenshots/node-latency.webp)
-
----
-
-## 🌐 网络质量矩阵 & 🩺 服务状态
-
-<details open>
-<summary><strong>🌐 网络质量延迟矩阵</strong> — 24 段全网走势、运营商展开与晚高峰视角</summary>
-<br>
-
-- 顶部呈现全网 24 段健康走势条，支持鼠标悬停、触摸滑动与键盘方向键逐段查看基线与异常统计。
-- 支持 **按运营商合并** / **按全部探测点展开**，点击任意节点行即可展开该节点的多线路历史曲线。
-- 支持开启 **🌙 晚高峰**（北京时间 20:00–24:00）与勾选 **2~6 台节点** 进行共同线路横向对比。
-
-[![网络质量延迟矩阵与展开的多线路历史曲线](docs/screenshots/network-quality.webp)](docs/screenshots/network-quality.webp)
-
-</details>
-
-<details open>
-<summary><strong>🩺 服务状态监控</strong> — 可用率时间轴、响应耗时与故障回溯</summary>
-<br>
-
-- 总览页展示公开服务的 90 天可用率健康条与当前故障横幅；点击卡片进入详情页可切换 `24h / 7d / 90d` 查看响应延迟曲线与近期故障事件记录。
-- 完整支持站长配置的 **独立单页模式（`standalone`）**，自动隐藏主站导航与登录入口。
-
-[![服务状态详情页：可用性时间轴与响应延迟曲线](docs/screenshots/service-status.webp)](docs/screenshots/service-status.webp)
-
-</details>
-
----
-
-## 📱 移动端适配
-
-针对小屏与触屏设备专项调优：禁用移动端冗余位移动效与 Safari 闪回，所有图表与健康条均支持手指滑动查数。点击图片可查看原尺寸。
-
-<p align="center">
-  <a href="docs/screenshots/mobile-home.webp"><img src="docs/screenshots/mobile-home.webp" width="38%" alt="移动端首页：星图地球与节点总览"></a>
-  &nbsp;&nbsp;&nbsp;
-  <a href="docs/screenshots/mobile-node.webp"><img src="docs/screenshots/mobile-node.webp" width="38%" alt="移动端节点详情：实时带宽与资源曲线"></a>
-</p>
-
----
-
-## 🚀 安装主题
-
-> 适用于 **DStatus 2.26.12.011 正式版及以上**，本地构建需要 Node.js 20 或以上版本。
-> 如果已从 [GitHub Releases](https://github.com/CarterLeo652/dstatus-theme-obsidian-aura/releases) 下载好 ZIP 安装包，可直接跳到第 2 步。
-
-1. **构建主题 ZIP 包**（在仓库根目录执行，产物生成于 `out/obsidian-aura-<版本号>.zip`）：
-
-   ```bash
-   npm ci
-   npm run pack
-   ```
-
-2. **上传安装包**。进入后台「插件 → 已安装 → 主题」，选择「上传自制主题」。**如果已启用同 ID 的主题，上传替换会立即影响访客。** 升级前请保留旧版 ZIP。需要私下试用时，先换用独立主题 ID 打包。
-3. **配置外观**。首次安装可先预览再启用。主题设置支持强调色、星空密度和亮度、地球旋转、地区悬停定位、动效、低功耗模式、统计栏和紧凑卡片等选项。主题固定使用深色外观，默认采用黑金配色。系统或访客的明暗偏好不会改变主题底色。
-
-💡 *提示：随时可在站点地址后追加 `/?ds_theme=off` 临时切换回官方前端做对照。*
-
----
-
-## 🛠️ 本地开发与调试
+已有主题安装包可跳过构建。使用源码时，先准备 Node.js 20 或更高版本，在终端执行以下命令。
 
 ```bash
+git clone https://github.com/CarterLeo652/dstatus-theme-obsidian-aura.git
+cd dstatus-theme-obsidian-aura
 npm ci
-npm run dev
-# 指定主控联调时使用
-DSTATUS_TARGET=https://你的主控地址 npm run dev
-
-# 从 CLI 内置 SDK 同步类型，或指定目标主控
-npm run types
-npm run types -- --target https://你的主控地址
-
-npm run build
-npm run check
-npm run check:browser
 npm run pack
 ```
 
-开发服务器默认访问 `http://localhost:5173`。它会探测本机 5555 端口的主控，未连通时使用离线沙箱。也可在「DS 开发」面板切换数据源。沙箱包含 11 台示例节点，覆盖离线、过期、多盘、双栈等场景。通过 `?__sandbox_fault=empty` 测试空站点，将参数值换成 `disconnect`、`error`、`denied` 可测试断连、读取失败和无权限。
+1. 在 DStatus 后台打开 **插件 → 已安装 → 主题**，点击 **上传自制主题**。
+2. 选择 `out/obsidian-aura-1.2.3.zip`。GitHub 的 **Download ZIP** 只包含源码，需要先解压并在项目目录运行上面的两条 npm 命令。
+3. 首次安装时，点击 **预览**，确认导航、节点和服务状态正常后再启用。
 
-浏览器检查使用当前 `dist/`，需先构建。若未自动检测到 Chromium，可通过 `DSTATUS_CHROME_PATH` 指定浏览器路径。
+> **升级前请保留旧版安装包。** 上传同 ID 的主题会替换已安装版本，正在使用该主题的访客可能立即看到变化。需要临时查看官方前端时，可访问站点根路径 `/?ds_theme=off`。
 
----
+## 地区筛选与节点卡片
 
-## 📚 相关文档
+拖动地球查看节点分布。鼠标停在地区标签上，地球会转向对应区域。点击地区后，节点和分组计数一起更新。按 `/` 可直接搜索节点，搜索框内按 `Esc` 清空关键词。
 
-- 📖 [主题 SDK 说明](docs/SDK.md)
-- 🧪 [常见开发配方](docs/配方.md)
-- ⚙️ [站长配置与访客功能清单](docs/官方功能清单.md)
+下图是同一台香港节点的两种读数。左侧 **综合** 显示延迟、丢包和近 24 小时走势。右侧 **三网** 分列电信、联通、移动，可以直接比较回程线路与各时段的质量。没有三网探测目标的节点仍显示综合读数。
+
+<p align="center">
+  <a href="docs/screenshots/home-aggregate.webp"><img src="docs/screenshots/home-aggregate.webp" width="49%" alt="综合模式，节点底部显示延迟、丢包和 24 小时趋势"></a>
+  <a href="docs/screenshots/home-isp.webp"><img src="docs/screenshots/home-isp.webp" width="49%" alt="三网模式，同一台节点分别显示电信、联通和移动读数"></a>
+</p>
+
+<details>
+<summary><strong>列表视图</strong> · 按行查看资源占用、实时网速和到期时间</summary>
+
+[![首页切换到列表视图后的节点表格](docs/screenshots/home-table.webp)](docs/screenshots/home-table.webp)
+
+</details>
+
+## 网络质量
+
+遇到某个时段延迟升高，可以从全网走势逐步查到具体线路。
+
+1. 在 **网络质量** 页点击顶部 24 段走势中的一段，回看该时段的延迟矩阵。也可以开启 **晚高峰**，只看北京时间 20:00–24:00 的采样。
+2. 展开节点行，切换 **延迟** 和 **丢包**。有重传数据时还可以查看 **首包重传**。按运营商合并适合看整体，按全部探测点展开可定位具体目标。
+3. 开启 **对比**，勾选 2–6 台节点，比较它们在共同探测目标上的表现。
+
+[![网络质量页展开香港节点，查看各探测点的历史曲线](docs/screenshots/network-quality.webp)](docs/screenshots/network-quality.webp)
+
+<details>
+<summary><strong>多节点对比</strong> · 香港、东京和洛杉矶到同一批探测点的延迟</summary>
+
+[![三台节点按相同目标顺序并排对比延迟](docs/screenshots/network-compare.webp)](docs/screenshots/network-compare.webp)
+
+</details>
+
+## 节点详情
+
+**概况** 把实时读数和历史曲线放在一起。带宽、CPU、内存与 SWAP 可切换时间范围，流量统计可按小时、日或月查看。用顶部的左右箭头切换节点，或从下拉列表直接选择。
+
+[![节点概况中的硬件、实时流量、带宽和资源曲线](docs/screenshots/node-detail.webp)](docs/screenshots/node-detail.webp)
+
+<details>
+<summary><strong>节点网络</strong> · 在一台节点上对比最多 6 个探测目标</summary>
+
+选择探测目标后，移动鼠标或在图表上滑动，可读取同一时刻的多条线路数据。延迟视图还可显示 P95 和 P99 参考线。
+
+[![节点网络中的多目标延迟、百分位参考线及悬停读数](docs/screenshots/node-latency.webp)](docs/screenshots/node-latency.webp)
+
+</details>
+
+<details>
+<summary><strong>IP 信息</strong> · 查看 IP 风险、流媒体和 AI 服务的可用性</summary>
+
+此页签和检测结果取决于主控开放的功能及访客权限。双栈节点可以分别查看 IPv4 与 IPv6 的检测结果。
+
+[![IP 信息页展示归属地、风险评分与各平台的检测结果](docs/screenshots/node-ip.webp)](docs/screenshots/node-ip.webp)
+
+</details>
+
+## 服务状态
+
+总览把正在发生的故障放在服务列表上方。下图中，安装包分发节点发生中断，官网和开放 API 仍正常运行。时间轴的灰色区段表示没有数据。
+
+[![五个服务的可用性时间轴和当前中断事件](docs/screenshots/services.webp)](docs/screenshots/services.webp)
+
+<details>
+<summary><strong>服务详情</strong> · 切换 24 小时、7 天和 90 天，回看响应时间及事件历史</summary>
+
+[![单项服务近 7 天的可用率、平均响应时间、故障次数和事件历史](docs/screenshots/service-status.webp)](docs/screenshots/service-status.webp)
+
+</details>
+
+主控开启 **独立服务状态页** 后，主题会隐藏主站导航、登录入口和站点页脚。
+
+## 手机预览
+
+<p align="center">
+  <a href="docs/screenshots/mobile-home.webp"><img src="docs/screenshots/mobile-home.webp" width="32%" alt="手机首页的地区筛选和立体地球"></a>
+  <a href="docs/screenshots/mobile-node.webp"><img src="docs/screenshots/mobile-node.webp" width="32%" alt="手机节点详情中的带宽、资源曲线和 CPU 核心"></a>
+  <a href="docs/screenshots/mobile-service.webp"><img src="docs/screenshots/mobile-service.webp" width="32%" alt="手机服务详情的可用性时间轴及响应曲线"></a>
+</p>
+
+从左到右依次为首页、资源曲线和服务详情。另可查看 [手机端网络质量矩阵](docs/screenshots/mobile-network.webp)。
+
+## 外观设置
+
+主题保持深色，系统切换浅色时也会保留黑色背景。站长可在后台的主题设置里调整以下选项。
+
+| 想要的效果 | 对应设置 |
+| --- | --- |
+| 切换强调色 | 按钮和选中项可选星金、冰蓝、星紫，监控状态色保持独立 |
+| 弱化星空 | 调低星空亮度、密度与漂移速度，也可以关闭星空 |
+| 关闭悬停定位 | 关闭「悬停地区时定位地球」，地球自动旋转可单独设置 |
+| 减少动效 | 选择「精简」可停止星空和地球自动运动，保留操作反馈。「静止」还会关闭切页和数值缓动 |
+| 降低图形开销 | 开启低功耗模式，减少粒子数量，限制背景和地球的绘制帧率及分辨率 |
+| 提高信息密度 | 开启紧凑节点卡片，或隐藏地图、资源统计栏、吞吐量曲线 |
+
+访客系统的「减少动态效果」设置优先。所有选项及默认值见 [settings.schema.json](settings.schema.json)。
+
+## 本地开发
+
+项目使用 React 19、TypeScript、Vite 和 WebGL。安装依赖后运行 `npm run dev`，打开 [本地开发页](http://localhost:5173/)。开发服务器优先探测本机 `5555` 端口的主控，未连接时使用离线沙箱。
+
+```bash
+# 指定联调主控，替换为自己的地址
+DSTATUS_TARGET=https://panel.example.com npm run dev
+
+# 更新 SDK 类型
+npm run types
+
+# 先构建，再检查当前 dist 目录
+npm run build
+npm run check
+npm run check:browser
+```
+
+- **异常状态**　沙箱地址后加 `?__sandbox_fault=empty` 查看空站点。改为 `disconnect`、`error` 或 `denied` 可测试断线、加载失败或无权访问。
+- **浏览器检查**　如果找不到 Chromium，可用 `DSTATUS_CHROME_PATH` 指定可执行文件路径。
+- **开发文档**　[SDK 指南](docs/SDK.md) · [常见配方](docs/配方.md) · [站长配置与访客功能](docs/官方功能清单.md)
