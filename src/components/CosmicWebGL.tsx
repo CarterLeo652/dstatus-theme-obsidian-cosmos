@@ -598,27 +598,36 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
 
     if (!initResources()) return;
 
-    let w = 1440;
-    let h = 900;
-    let dpr = 1;
     let lastCssW = 0;
     let lastCssH = 0;
+    let lastDpr = 0;
 
     const resize = (force = false) => {
       const cw = window.innerWidth;
       const ch = window.innerHeight;
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
       // Ignore mobile browser address-bar height jitters when viewport width is unchanged
-      if (!force && lastCssW === cw && cw <= 780 && Math.abs(ch - lastCssH) < 160) {
+      if (!force && lastCssW === cw && lastDpr === dpr &&
+          (lastCssH === ch || (cw <= 780 && Math.abs(ch - lastCssH) < 160))) {
         return;
       }
       lastCssW = cw;
       lastCssH = ch;
-      dpr = Math.min(1.5, window.devicePixelRatio || 1);
-      w = Math.max(320, Math.round(cw * dpr));
-      h = Math.max(320, Math.round(ch * dpr));
+      lastDpr = dpr;
+      const w = Math.max(320, Math.round(cw * dpr));
+      const h = Math.max(320, Math.round(ch * dpr));
       canvas.width = w;
       canvas.height = h;
       gl.viewport(0, 0, w, h);
+      // These uniforms persist until resize or context restoration.
+      gl.useProgram(nebulaProg);
+      gl.uniform2f(nRes, w, h);
+      gl.uniform1f(nDpr, dpr);
+      gl.useProgram(lineProg);
+      gl.uniform2f(lRes, w, h);
+      gl.useProgram(starProg);
+      gl.uniform2f(sRes, w, h);
+      gl.uniform1f(sDpr, dpr);
     };
     resize(true);
 
@@ -768,7 +777,8 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
       if (depthTextRef.current && elapsed - lastHudUpdate > 0.1) {
         lastHudUpdate = elapsed;
         const mly = 12.4 + Math.abs((state.camZ + elapsed * 0.16) * 1.35);
-        depthTextRef.current.textContent = `${mly.toFixed(1)} MLy`;
+        const label = `${mly.toFixed(1)} MLy`;
+        if (depthTextRef.current.textContent !== label) depthTextRef.current.textContent = label;
       }
 
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -785,8 +795,6 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
       gl.uniform1f(nTime, elapsed);
       gl.uniform1f(nCamZ, state.camZ);
       gl.uniform2f(nMouse, state.mx, state.my);
-      gl.uniform2f(nRes, w, h);
-      gl.uniform1f(nDpr, dpr);
       gl.drawArrays(gl.POINTS, 0, geom.nebulaCount);
       gl.disableVertexAttribArray(nPos);
       gl.disableVertexAttribArray(nSize);
@@ -805,7 +813,6 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
         gl.uniform1f(lTime, elapsed);
         gl.uniform1f(lCamZ, state.camZ);
         gl.uniform2f(lMouse, state.mx, state.my);
-        gl.uniform2f(lRes, w, h);
         gl.uniform1f(lWrap, 1.0);
         gl.drawArrays(gl.LINES, 0, geom.lineVertexCount);
         gl.disableVertexAttribArray(lPos);
@@ -813,7 +820,7 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
         gl.disableVertexAttribArray(lAlpha);
       }
 
-      // Pass 3: 52,000 3D Stars
+      // Pass 3: 3D Stars
       gl.useProgram(starProg);
       gl.bindBuffer(gl.ARRAY_BUFFER, starVbo);
       gl.enableVertexAttribArray(sPos);
@@ -828,8 +835,6 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
       gl.uniform1f(sCamZ, state.camZ);
       gl.uniform1f(sWarp, state.warp);
       gl.uniform2f(sMouse, state.mx, state.my);
-      gl.uniform2f(sRes, w, h);
-      gl.uniform1f(sDpr, dpr);
       gl.drawArrays(gl.POINTS, 0, starCount);
       gl.disableVertexAttribArray(sPos);
       gl.disableVertexAttribArray(sSize);
@@ -889,7 +894,6 @@ export const CosmicWebGL = memo(function CosmicWebGL({ routeKey, navDir, pageTra
           gl.uniform1f(lTime, elapsed);
           gl.uniform1f(lCamZ, 0.0);
           gl.uniform2f(lMouse, state.mx, state.my);
-          gl.uniform2f(lRes, w, h);
           gl.uniform1f(lWrap, 0.0);
           gl.drawArrays(gl.LINES, 0, 2);
           gl.disableVertexAttribArray(lPos);

@@ -2762,42 +2762,53 @@ button {
   --card-reveal-duration: 0.56s;
 }
 
-/* Pointer-Tracking Starlight Specular Glow (zero cost when idle) */
-.aura-card::before {
-  content: "";
+/* Clip the two fixed gradients to the card and move them without repainting their stops. */
+.aura-card-light {
   position: absolute;
   inset: 0;
+  overflow: hidden;
   border-radius: inherit;
+  pointer-events: none;
+}
+
+.aura-card-light::before,
+.aura-card-light::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  opacity: 0;
+  transition: opacity 0.26s ease;
+}
+
+.aura-card-light::before {
+  /* The 280px gradient is fully transparent beyond 72% of its radius. */
+  width: 404px;
+  height: 404px;
+  transform: translate(calc(var(--dx, 0px) - 50%), calc(var(--dy, 0px) - 50%));
   background: radial-gradient(
-    280px circle at var(--mx, 50%) var(--my, 0%),
+    280px circle,
     rgba(240, 179, 90, 0.13),
     rgba(255, 138, 61, 0.04) 42%,
     transparent 72%
   );
-  opacity: 0;
-  transition: opacity 0.26s ease;
-  pointer-events: none;
 }
 
-.aura-card:hover::before {
-  opacity: 1;
+.aura-card:hover .aura-card-light::before,
+.aura-card:hover .aura-card-light::after {
+  will-change: transform;
 }
 
-.aura-card-rail {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
+.aura-card-light::after {
+  width: 360px;
   height: 1px;
+  transform: translateX(calc(var(--dx, 0px) - 50%));
   background: radial-gradient(
-    180px circle at var(--mx, 50%) 0px,
+    180px circle at 50% 0px,
     rgba(240, 179, 90, 0.95),
     rgba(255, 138, 61, 0.25) 55%,
     transparent 100%
   );
-  opacity: 0;
-  transition: opacity 0.26s ease;
-  pointer-events: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2829,8 +2840,9 @@ button {
   box-shadow: 0 0 20px rgba(240, 179, 90, 0.52);
 }
 
-.aura-card:hover .aura-card-rail,
-.aura-card:focus-visible .aura-card-rail {
+.aura-card:hover .aura-card-light::before,
+.aura-card:hover .aura-card-light::after,
+.aura-card:focus-visible .aura-card-light::after {
   opacity: 1;
 }
 
@@ -6485,7 +6497,7 @@ button {
   border-color: rgba(240, 179, 90, 0.28);
 }
 
-.aura-card.is-pinned .aura-card-rail {
+.aura-card.is-pinned .aura-card-light::after {
   opacity: 0.65;
 }
 
@@ -8424,7 +8436,8 @@ button {
 
 .aura-nq-row-bars {
   display: grid;
-  grid-template-columns: repeat(24, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 1.5px;
   width: 96px;
   height: 12px;

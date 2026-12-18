@@ -28,6 +28,7 @@ import type {
   NetworkQualityNode,
   NetworkQualityQuery,
   NetworkQualityQueryValue,
+  NetworkReadMode,
   NetworkQualityRange,
   NetworkQualityReading,
   NetworkTarget,
@@ -82,6 +83,9 @@ function ExpandedNodeSeries({
   groupBy,
   targets,
   targetNameById,
+  mode,
+  slotBucket,
+  peakHours,
 }: {
   node: NetworkQualityNode;
   range: NetworkQualityRange;
@@ -89,6 +93,9 @@ function ExpandedNodeSeries({
   groupBy: "isp" | "target";
   targets: NetworkTarget[];
   targetNameById: Record<string, string>;
+  mode: NetworkReadMode;
+  slotBucket: NetworkHealthBucket | null;
+  peakHours: [number, number];
 }) {
   const ds = getDs();
   const fm = ds.format;
@@ -104,6 +111,83 @@ function ExpandedNodeSeries({
     ? res.data : null;
   const pending = res.availability === "ok" && res.phase === "loading" && !res.error && !result;
   const series = useDisplayedWindow(node.sid, result, pending);
+
+  const isSlotMode = mode.kind === "slot" && slotBucket != null;
+  const isPeakMode = mode.kind === "peak";
+  const slotStartMs = isSlotMode ? slotBucket.startAt * 1000 : 0;
+  const slotEndMs = isSlotMode ? slotBucket.endAt * 1000 : 0;
+  const isLastSlot = isSlotMode && slotBucket.endAt >= endAt;
+
+  // Align chart timestamps & curves with active board read mode (full window / slot / Beijing evening peak)
+  const scopedAxis = useMemo(() => {
+    if (!series) return null;
+    const ts = series.t;
+    if (isSlotMode) {
+      const indices: number[] = [];
+      for (let i = 0; i < ts.length; i++) {
+        const t = ts[i];
+        if (t >= slotStartMs && (isLastSlot ? t <= slotEndMs : t < slotEndMs)) {
+          indices.push(i);
+        }
+      }
+      if (indices.length === 0) {
+        for (let i = 0; i < ts.length; i++) {
+          if (ts[i] >= slotStartMs && ts[i] <= slotEndMs) indices.push(i);
+        }
+      }
+      return {
+        timestamps: indices.map((i) => ts[i]),
+        project: (arr: (number | null)[]) => indices.map((i) => arr[i] ?? null),
+        modeKey: `slot:${mode.index}:${slotBucket.startAt}`,
+      };
+    }
+    if (isPeakMode) {
+      const [startH, endH] = peakHours;
+      const peakIndices: number[] = [];
+      const peakMask = new Uint8Array(ts.length);
+      for (let i = 0; i < ts.length; i++) {
+        // Asia/Shanghai is fixed UTC+8 with no DST
+        const bjSec = (((ts[i] / 1000) + 8 * 3600) % 86400 + 86400) % 86400;
+        const bjHour = Math.floor(bjSec / 3600);
+        if (bjHour >= startH && bjHour < endH) {
+          peakIndices.push(i);
+          peakMask[i] = 1;
+        }
+      }
+      if (peakIndices.length === 0) {
+        return {
+          timestamps: [] as number[],
+          project: () => [] as (number | null)[],
+          modeKey: "peak:empty",
+        };
+      }
+      const contiguous =
+        peakIndices[peakIndices.length - 1] - peakIndices[0] + 1 === peakIndices.length;
+      if (contiguous) {
+        return {
+          timestamps: peakIndices.map((i) => ts[i]),
+          project: (arr: (number | null)[]) => peakIndices.map((i) => arr[i] ?? null),
+          modeKey: `peak:slice:${peakIndices[0]}-${peakIndices[peakIndices.length - 1]}`,
+        };
+      }
+      return {
+        timestamps: ts,
+        project: (arr: (number | null)[]) => arr.map((v, i) => (peakMask[i] ? v : null)),
+        modeKey: "peak:masked",
+      };
+    }
+    return {
+      timestamps: ts,
+      project: (arr: (number | null)[]) => arr,
+      modeKey: "all",
+    };
+  }, [series, isSlotMode, isPeakMode, slotStartMs, slotEndMs, isLastSlot, mode, slotBucket, peakHours]);
+
+  const scopeNote = isSlotMode
+    ? `回看第 ${mode.index + 1} 段 · ${fm.dateTimeRange(slotBucket.startAt, slotBucket.endAt).text}`
+    : isPeakMode
+      ? `晚高峰 ${peakHours[0]}:00–${peakHours[1]}:00`
+      : null;
 
   const nodeTargets = useMemo(
     () =>
@@ -137,10 +221,11 @@ function ExpandedNodeSeries({
     });
   };
 
+  const projectData = scopedAxis?.project ?? ((arr: (number | null)[]) => arr);
   const targetLine = (line: NonNullable<typeof series>["lines"][number]) => ({
     id: `target:${line.targetId}`,
     label: targetNameById[line.targetId] || line.targetId,
-    data: metric === "loss" ? line.lossPct : line.latencyMs,
+    data: projectData(metric === "loss" ? line.lossPct : line.latencyMs),
   });
   const showProviderLines = !focusedTargetIds.length && groupBy === "isp" && Boolean(series?.ispLines.length);
   const rawCurves = !series ? [] : focusedTargetIds.length
@@ -151,7 +236,7 @@ function ExpandedNodeSeries({
     : showProviderLines
       ? series.ispLines.map((line) => ({
           id: `isp:${line.isp}`, label: line.isp,
-          data: metric === "loss" ? line.lossPct : line.latencyMs,
+          data: projectData(metric === "loss" ? line.lossPct : line.latencyMs),
         }))
       : series.lines.map(targetLine);
   const measured = rawCurves.filter((c) => c.data.some((v) => typeof v === "number" && Number.isFinite(v)))
@@ -163,8 +248,9 @@ function ExpandedNodeSeries({
   return (
     <div className="aura-nq-expand">
       <div className="aura-nq-expand-bar">
-        <span className="tone-muted" style={{ fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 8 }}>
-          最多可选 6 条线路对比
+        <span className="tone-muted" style={{ fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span>最多可选 6 条线路对比</span>
+          {scopeNote && <span className="tone-gold">· {scopeNote}</span>}
           <ChartPendingStatus pending={pending && series != null} />
         </span>
         <SlidingPillGroup activeKey={metric}>
@@ -243,7 +329,7 @@ function ExpandedNodeSeries({
         placeholderHeight={180}
         morphKey={
           series
-            ? `ready:${metric}:${focusedTargetIds.join(",")}:${chartCurves.length}`
+            ? `ready:${scopedAxis?.modeKey ?? "all"}:${metric}:${focusedTargetIds.join(",")}:${chartCurves.length}`
             : res.phase === "loading"
               ? "loading"
               : "empty"
@@ -256,14 +342,18 @@ function ExpandedNodeSeries({
           </div>
         ) : (
           <InteractiveChart
-            selectionKey={`${node.sid}:${series.range}:${metric}:${showProviderLines ? "isp" : "targets"}`}
+            selectionKey={`${node.sid}:${series.range}:${scopedAxis?.modeKey ?? "all"}:${metric}:${showProviderLines ? "isp" : "targets"}`}
             selectedSeriesIds={focusedTargetIds}
             emptyState={<div className="aura-net-empty tone-muted">
-              当前范围暂无{metric === "loss" ? "丢包" : "延迟"}曲线样本
+              {isPeakMode
+                ? `当前 ${range} 窗口与晚高峰 (${peakHours[0]}:00–${peakHours[1]}:00) 无重叠${metric === "loss" ? "丢包" : "延迟"}曲线样本`
+                : isSlotMode
+                  ? `所选回看时段暂无${metric === "loss" ? "丢包" : "延迟"}曲线样本`
+                  : `当前范围暂无${metric === "loss" ? "丢包" : "延迟"}曲线样本`}
             </div>}
             revealOnMount
             series={chartCurves}
-            timestamps={series.t}
+            timestamps={scopedAxis?.timestamps ?? series.t}
             viewWidth={760}
             height={126}
             minScale={metric === "loss" ? 5 : 50}
@@ -372,6 +462,16 @@ function CompareDrawer({
         .filter((entry) => entry != null);
   const nodeOrder = nodes.map((entry) => entry.node.sid).join(",");
   const hasReadings = Boolean(commonTargets.length && nodes.length);
+  const hasComparableSamples = useMemo(
+    () =>
+      commonTargets.some((t) =>
+        nodes.some((entry) => {
+          const lat = entry.node.readings[t.id]?.latencyMs;
+          return typeof lat === "number" && Number.isFinite(lat);
+        }),
+      ),
+    [commonTargets, nodes],
+  );
   const resolvedWindowLabel = windowLabel ? (
     windowLabel.split(/(\([^)]+\))/).map((part, idx) =>
       part.startsWith("(") ? <span key={idx} className="cw-nowrap">{part}</span> : part,
@@ -440,9 +540,15 @@ function CompareDrawer({
                     style={{ background: colors.get(entry.node.sid) }}
                   />
                   <strong className="aura-nq-node-name">{entry.node.name}</strong>
-                  <span className="tone-gold" style={{ fontFamily: "var(--font-mono)", fontSize: 11 }}>
-                    胜出 {entry.wins}
-                  </span>
+                  {hasComparableSamples ? (
+                    <span className="tone-gold" style={{ fontFamily: "var(--font-mono)", fontSize: 11 }}>
+                      胜出 {entry.wins}
+                    </span>
+                  ) : (
+                    <span className="tone-muted" style={{ fontFamily: "var(--font-mono)", fontSize: 11 }}>
+                      暂无采样
+                    </span>
+                  )}
                 </div>
                 <div className="aura-nq-cmp-targets">
                   {commonTargets.map((t) => {
@@ -519,7 +625,12 @@ function TargetRankDrawer({
           .filter((n) => n.readings[targetId] != null)
           .map((n) => ({ sid: n.sid, name: n.name, reading: n.readings[targetId] }))
       : (targetVal?.nodes ?? []);
-    return [...raw].sort((a, b) => {
+    const valid = raw.filter(
+      (entry) =>
+        entry.reading.state !== "no-data" &&
+        (entry.reading.latencyMs != null || entry.reading.lossPct != null),
+    );
+    return [...valid].sort((a, b) => {
       const la = a.reading.latencyMs;
       const lb = b.reading.latencyMs;
       if (la == null && lb == null) {
@@ -634,7 +745,7 @@ function TargetRankDrawer({
                   onClick={() => ds.router.navigate(ds.router.href("node", { sid: entry.sid, tab: "network-quality" }))}
                   title={`${entry.name} · 点击查看网络质量详情`}
                 >
-                  <span className={`aura-nq-rank-pos ${idx === 0 ? "is-top" : ""}`}>#{idx + 1}</span>
+                  <span className={`aura-nq-rank-pos ${idx === 0 && lat != null ? "is-top" : ""}`}>#{idx + 1}</span>
                   <span className="aura-nq-rank-name">{entry.name}</span>
                   <span className="aura-nq-rank-track" aria-hidden="true">
                     <span
@@ -884,6 +995,7 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
   const columnAnimations = useRef(new Map<HTMLElement, Animation>());
   const prevColLeftRef = useRef<Map<string, number>>(new Map());
   const knownGroupsRef = useRef(new Map<string, string>());
+  const knownGroupSidsRef = useRef(new Map<string, Set<string>>());
   const snapshotCacheRef = useRef<{ key: string; map: Map<string, NetworkQualityNode> }>({
     key: "",
     map: new Map(),
@@ -901,11 +1013,17 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
   }, [range]);
 
   const activeSlot = selectedSlot && selectedSlot.range === range ? selectedSlot : null;
+  const selectedGroupSids = useMemo(() => {
+    if (!selectedGroupId) return undefined;
+    const set = knownGroupSidsRef.current.get(selectedGroupId);
+    return set && set.size > 0 ? Array.from(set) : undefined;
+  }, [selectedGroupId]);
 
   const options = useMemo<NetworkQualityQuery>(
     () => ({
       groupBy,
       status: defaultNodeScope,
+      sids: selectedGroupSids,
       search: search.trim() || undefined,
       issuesOnly,
       mode: activeSlot
@@ -915,15 +1033,15 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
           : { kind: "all" },
       sort: sortCol,
     }),
-    [groupBy, defaultNodeScope, search, issuesOnly, activeSlot, peakMode, sortCol],
+    [groupBy, defaultNodeScope, selectedGroupSids, search, issuesOnly, activeSlot, peakMode, sortCol],
   );
   const queryStore = useMemo(() => ds.networkQuality.query(range, options), [ds, range, options]);
   const res = useResource(queryStore);
-  // When comparing nodes or viewing target ranking in peak/slot mode while search or issuesOnly filters the matrix,
+  // When comparing nodes or viewing target ranking in peak/slot mode while group/search/issuesOnly filters the matrix,
   // also read the unfiltered snapshot window so drawer cards & rankings stay complete across range/mode switches.
   const needUnfilteredSnapshot =
     ((compareMode && compareSids.length >= 2) || Boolean(rankedTarget)) &&
-    (Boolean(search.trim()) || issuesOnly) &&
+    (Boolean(selectedGroupId) || Boolean(search.trim()) || issuesOnly) &&
     (options.mode?.kind === "peak" || options.mode?.kind === "slot");
   const unfilteredSnapshotStore = useMemo(
     () =>
@@ -962,7 +1080,7 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
     else if (!retained) lastResult.current = null;
   }, [options, result, retained, expandedIspIds, subSort]);
 
-  const fleetSelectionKey = `${range}:${groupBy}:${issuesOnly}:${search}`;
+  const fleetSelectionKey = `${range}:${groupBy}:${selectedGroupId}:${issuesOnly}:${search}`;
 
   const describeMode = (mode: NetworkQualityQuery["mode"], r: NetworkQualityRange, trend?: NetworkQualityBoard["fleetTrend"]) => {
     if (mode?.kind === "slot") {
@@ -1068,9 +1186,16 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
 
   const groupCatalog = useMemo(() => {
     const map = knownGroupsRef.current;
+    const sidMap = knownGroupSidsRef.current;
     for (const n of data?.nodes ?? []) {
       for (const g of n.groups) {
         map.set(g.id, g.name);
+        let set = sidMap.get(g.id);
+        if (!set) {
+          set = new Set<string>();
+          sidMap.set(g.id, set);
+        }
+        set.add(n.sid);
       }
     }
     return Array.from(map.entries()).map(([id, name]) => ({ value: id, label: name }));
@@ -1116,6 +1241,26 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
     });
     return copy;
   }, [data?.nodes, selectedGroupId, displayedSubSort]);
+
+  const hasActiveFilter = Boolean(selectedGroupId || search.trim() || issuesOnly);
+  const displayedSummary = useMemo(() => {
+    if (!data) return null;
+    if (!selectedGroupId) return data.summary;
+    let online = 0;
+    let lineCount = 0;
+    let issueLineCount = 0;
+    for (const n of sortedNodes) {
+      if (n.online) online += 1;
+      lineCount += Object.keys(n.readings).length;
+      issueLineCount += n.summary.issues.length;
+    }
+    return {
+      total: sortedNodes.length,
+      online,
+      lineCount,
+      issueLineCount,
+    };
+  }, [data, selectedGroupId, sortedNodes]);
 
   const matrixStyle = useMemo(() => {
     const targetCount = displayColumns.filter((c) => c.kind === "target").length;
@@ -1438,16 +1583,16 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
           ) : data?.fleetTrend && data.fleetTrend.length > 0 ? (
             <div className="aura-nq-fleet">
               <div className="aura-nq-fleet-meta">
-                <span key={`fleet-cnt-${data.range}`} className="cw-val-flip">
-                  全网 {data.fleetTrend.length} 段健康走势
+                <span key={`fleet-cnt-${data.range}-${hasActiveFilter ? "f" : "a"}`} className="cw-val-flip">
+                  {hasActiveFilter ? "当前筛选" : "全网"} {data.fleetTrend.length} 段健康走势
                 </span>
                 <span className="tone-muted">
-                  在线 <MetricValue value={data.summary.online} format={(v) => String(Math.round(v))} />/{data.summary.total} · 适用线路{" "}
-                  <MetricValue value={data.summary.lineCount} format={(v) => String(Math.round(v))} />
-                  {data.summary.issueLineCount > 0 ? (
+                  在线 <MetricValue value={displayedSummary?.online ?? data.summary.online} format={(v) => String(Math.round(v))} />/{displayedSummary?.total ?? data.summary.total} · 适用线路{" "}
+                  <MetricValue value={displayedSummary?.lineCount ?? data.summary.lineCount} format={(v) => String(Math.round(v))} />
+                  {(displayedSummary?.issueLineCount ?? data.summary.issueLineCount) > 0 ? (
                     <>
                       {" · 异常 "}
-                      <MetricValue value={data.summary.issueLineCount} format={(v) => String(Math.round(v))} />
+                      <MetricValue value={displayedSummary?.issueLineCount ?? data.summary.issueLineCount} format={(v) => String(Math.round(v))} />
                     </>
                   ) : null}
                 </span>
@@ -1915,7 +2060,7 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
 
                     <div className="aura-nq-cell aura-nq-trend-cell" aria-hidden="true">
                       <span className="aura-nq-row-bars">
-                        {(node.health ?? []).slice(-24).map((b, bi) => {
+                        {(node.health ?? []).map((b, bi) => {
                           const cls =
                             b.state === "ok"
                               ? "is-good"
@@ -1995,6 +2140,9 @@ function NetworkQualityBoard({ range, availRanges, revealMode }: {
                       groupBy={displayedGroup}
                       targets={data.targets}
                       targetNameById={targetNameById}
+                      mode={data.mode}
+                      slotBucket={displayedSlotBucket}
+                      peakHours={data.peak.hours}
                     />
                   </FluidCollapse>
                 </div>

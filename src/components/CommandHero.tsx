@@ -49,6 +49,16 @@ interface WaveAnimState {
   dirty: boolean;
 }
 
+function targetWavePeak(st: WaveAnimState) {
+  const left = Math.max(0, Math.floor(st.buffer.length - HISTORY_LEN - st.scrollOffset));
+  let peak = 1024;
+  for (let i = left; i < st.buffer.length; i++) {
+    const sample = st.buffer[i];
+    peak = Math.max(peak, sample.inBps, sample.outBps);
+  }
+  return peak * 1.2;
+}
+
 // The SDK store outlives the routed homepage. Only actual samples are retained.
 const waveSessions = new WeakMap<DStatusTheme["overview"], WaveAnimState>();
 
@@ -124,6 +134,7 @@ export const CommandHero = memo(function CommandHero({
   const regionHoverPoint = useRef<{ x: number; y: number } | null>(null);
   const wakeWaveRef = useRef<(() => void) | null>(null);
 
+  const waveSvgRef = useRef<SVGSVGElement | null>(null);
   const inAreaRef = useRef<SVGPathElement | null>(null);
   const outLineRef = useRef<SVGPathElement | null>(null);
   const inBloomRef = useRef<SVGPathElement | null>(null);
@@ -268,40 +279,23 @@ export const CommandHero = memo(function CommandHero({
     st.lastTickAt = now;
     st.dirty = true;
 
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      const lastIdx = st.buffer.length - 1;
-      const leftIdx = Math.max(0, lastIdx - (HISTORY_LEN - 1));
-      let rawPeak = 1024;
-      for (let i = leftIdx; i <= lastIdx; i++) {
-        const s = st.buffer[i];
-        if (s.inBps > rawPeak) rawPeak = s.inBps;
-        if (s.outBps > rawPeak) rawPeak = s.outBps;
-      }
-      st.scrollOffset = 0;
-      st.displayPeak = rawPeak * 1.2;
-      st.dirty = false;
-      paintWave();
-    } else if (wakeWaveRef.current) wakeWaveRef.current();
+    if (wakeWaveRef.current) wakeWaveRef.current();
     else paintWave();
   }, [wave, hasOverview, hasLiveSample, overviewRes.availability, overviewRes.receivedAt, inSpeed, outSpeed, paintWave]);
 
-  // Stop requesting frames once the spline settles.
+  // Keep receiving samples offscreen, but only animate while the plot is visible.
   useEffect(() => {
-    if (!hasOverview || !hasLiveSample) return;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      paintWave();
-      return;
-    }
+    const svg = waveSvgRef.current;
+    if (!svg || !hasOverview || !hasLiveSample) return;
 
+    const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    let inView = true;
     let rafId = 0;
     let lastFrame = performance.now();
 
     const step = (now: number) => {
       rafId = 0;
-      if (document.hidden) {
-        lastFrame = now;
-        return;
-      }
+      if (document.hidden || !inView) return;
 
       const st = wave;
       if (st.buffer.length < 2) {
@@ -312,15 +306,7 @@ export const CommandHero = memo(function CommandHero({
       const dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) / 1000));
       lastFrame = now;
 
-      const lastIdx = st.buffer.length - 1;
-      const leftIdx = Math.max(0, Math.floor(lastIdx - (HISTORY_LEN - 1) - st.scrollOffset));
-      let rawPeak = 1024;
-      for (let i = leftIdx; i <= lastIdx; i++) {
-        const s = st.buffer[i];
-        if (s.inBps > rawPeak) rawPeak = s.inBps;
-        if (s.outBps > rawPeak) rawPeak = s.outBps;
-      }
-      const targetPeak = Math.max(1024, rawPeak * 1.2);
+      const targetPeak = targetWavePeak(st);
 
       const peakDiff = targetPeak - st.displayPeak;
 
@@ -361,26 +347,43 @@ export const CommandHero = memo(function CommandHero({
       }
     };
 
-    const wake = () => {
-      if (rafId || document.hidden) return;
+    const wake = (resume = false) => {
+      if (rafId || document.hidden || !inView || wave.buffer.length < 2) return;
+      // Don't replay a backlog of missed frames when scrolling back to the plot.
+      if (motion?.matches || (resume && wave.dirty)) {
+        wave.scrollOffset = 0;
+        wave.displayPeak = targetWavePeak(wave);
+        wave.dirty = false;
+        paintWave();
+        return;
+      }
       lastFrame = performance.now();
       rafId = requestAnimationFrame(step);
     };
 
     const onVisibility = () => {
-      if (!document.hidden && wave.buffer.length >= 2) {
-        wake();
-      }
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = 0;
+      wake(true);
     };
 
+    const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((entries) => {
+      const visible = entries[entries.length - 1].isIntersecting;
+      if (visible === inView) return;
+      inView = visible;
+      onVisibility();
+    });
+    observer?.observe(svg);
     wakeWaveRef.current = wake;
     document.addEventListener("visibilitychange", onVisibility);
-    paintWave();
+    motion?.addEventListener("change", onVisibility);
     wake();
 
     return () => {
       wakeWaveRef.current = null;
+      observer?.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
+      motion?.removeEventListener("change", onVisibility);
       if (rafId) cancelAnimationFrame(rafId);
     };
   }, [wave, hasOverview, hasLiveSample, paintWave]);
@@ -593,7 +596,7 @@ export const CommandHero = memo(function CommandHero({
               </span>
             </div>
 
-            <svg className="cw-wave-svg" aria-hidden="true">
+            <svg ref={waveSvgRef} className="cw-wave-svg" aria-hidden="true">
               <svg viewBox="0 0 240 40" width="100%" height="100%" preserveAspectRatio="none" overflow="visible">
                 <defs>
                   <clipPath id={`cwWaveClip-${uid}`}>

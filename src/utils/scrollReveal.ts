@@ -32,20 +32,22 @@ export function useScrollReveal(
     }
 
     const vh = window.innerHeight || 900;
+    const visible: HTMLElement[] = [];
     const pending: HTMLElement[] = [];
 
+    // Measure the whole batch before any data-reveal changes invalidate styles.
     for (const el of els) {
       if (el.dataset.reveal === "in") continue;
       const rect = el.getBoundingClientRect();
-      if (rect.top < vh * 0.96) {
-        el.dataset.reveal = "in";
-      } else {
-        el.dataset.reveal = "wait";
-        pending.push(el);
-      }
+      if (rect.top < vh * 0.96) visible.push(el);
+      else pending.push(el);
     }
 
+    for (const el of visible) el.dataset.reveal = "in";
     if (pending.length === 0) return;
+    for (const el of pending) {
+      if (el.dataset.reveal !== "wait") el.dataset.reveal = "wait";
+    }
 
     const io = new IntersectionObserver(
       (entries) => {

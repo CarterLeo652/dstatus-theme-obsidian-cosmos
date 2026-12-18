@@ -674,14 +674,7 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
   const swTriggerRef = useRef<HTMLButtonElement | null>(null);
   const swMenuRef = useRef<HTMLDivElement | null>(null);
   const restoreSwitcherFocusRef = useRef(false);
-  const targetAnchorRef = useRef<{
-    el: HTMLElement;
-    expectedTop: number;
-    startedAt: number;
-    lastResizeAt: number;
-  } | null>(null);
   const targetAnchorCleanupRef = useRef<(() => void) | null>(null);
-  const nqMainRef = useRef<HTMLDivElement | null>(null);
   const [ipSettling, setIpSettling] = useState(false);
   const ipLeftColRef = useRef<HTMLDivElement | null>(null);
   const streamPanelRef = useRef<HTMLElement | null>(null);
@@ -722,8 +715,6 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
       if (pressedTimerRef.current != null) window.clearTimeout(pressedTimerRef.current);
       nodeDirCleanupRef.current?.();
       nodeDirCleanupRef.current = null;
-      targetAnchorCleanupRef.current?.();
-      targetAnchorCleanupRef.current = null;
       pendingNodeNavRef.current = null;
     };
   }, []);
@@ -1261,90 +1252,47 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
     [loadData?.swap],
   );
 
-  // Pin clicked target card in the viewport BEFORE paint and hold until the chart stack above
-  // stays height-quiet for 450ms (max ceiling 2600ms), or until the user scrolls manually.
-  const syncTargetAnchor = (resized = false) => {
-    const anchor = targetAnchorRef.current;
-    if (!anchor) return false;
-    const now = performance.now();
-    if (!anchor.el.isConnected || now - anchor.startedAt > 2600) {
-      targetAnchorRef.current = null;
-      return false;
-    }
-    const delta = anchor.el.getBoundingClientRect().top - anchor.expectedTop;
-    if (Math.abs(delta) >= 0.5) {
-      window.scrollBy(0, delta);
-      anchor.lastResizeAt = now;
-    } else if (resized) {
-      anchor.lastResizeAt = now;
-    }
-    if (now - anchor.lastResizeAt > 450 && now - anchor.startedAt > 450) {
-      targetAnchorRef.current = null;
-      return false;
-    }
-    return true;
-  };
-
-  const anchorTargetCard = (anchorEl: HTMLElement | null) => {
+  // The network panel is the grid's positioned parent. Its layout offsets are
+  // independent of scrolling, even if Safari applies a scroll one frame late.
+  const pinTargetGrid = () => {
     targetAnchorCleanupRef.current?.();
-    targetAnchorCleanupRef.current = null;
-    targetAnchorRef.current = null;
-    if (!anchorEl) return;
-    const now = performance.now();
-    targetAnchorRef.current = {
-      el: anchorEl,
-      expectedTop: anchorEl.getBoundingClientRect().top,
-      startedAt: now,
-      lastResizeAt: now,
-    };
-    let rafId = 0;
-    const ro = new ResizeObserver(() => {
-      if (!syncTargetAnchor(true)) stop();
+    const grid = netTargetsRef.current;
+    const panel = grid?.offsetParent;
+    if (!grid || !panel) return;
+
+    const startY = window.scrollY;
+    const startTop = grid.offsetTop;
+    let lastTop = startTop;
+    const observer = new ResizeObserver(() => {
+      const top = grid.offsetTop;
+      if (top === lastTop) return;
+      lastTop = top;
+      const destination = Math.max(0, Math.round(startY + top - startTop));
+      if (Math.abs(window.scrollY - destination) >= 1) {
+        window.scrollTo({ top: destination, behavior: "instant" });
+      }
     });
-    const onKeyRelease = (e: KeyboardEvent) => {
-      if (
-        e.key === "Home" ||
-        e.key === "End" ||
-        e.key === "PageUp" ||
-        e.key === "PageDown" ||
-        e.key === "ArrowUp" ||
-        e.key === "ArrowDown" ||
-        e.key === " "
-      ) {
-        stop();
-      }
-    };
+
+    const events = new AbortController();
     const stop = () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      rafId = 0;
-      ro.disconnect();
-      targetAnchorRef.current = null;
-      window.removeEventListener("wheel", stop);
-      window.removeEventListener("touchmove", stop);
-      window.removeEventListener("keydown", onKeyRelease, true);
-      if (targetAnchorCleanupRef.current === stop) targetAnchorCleanupRef.current = null;
+      observer.disconnect();
+      events.abort();
+      window.clearTimeout(timeout);
+      targetAnchorCleanupRef.current = null;
     };
-    if (nqMainRef.current) ro.observe(nqMainRef.current);
-    const tick = () => {
-      if (!syncTargetAnchor(false)) {
-        stop();
-        return;
-      }
-      rafId = window.requestAnimationFrame(tick);
-    };
-    window.addEventListener("wheel", stop, { passive: true });
-    window.addEventListener("touchmove", stop, { passive: true });
-    window.addEventListener("keydown", onKeyRelease, true);
+    // Cover the 420ms height transition and a follow-up layout from comparison data.
+    const timeout = window.setTimeout(stop, 900);
     targetAnchorCleanupRef.current = stop;
-    rafId = window.requestAnimationFrame(tick);
+    for (const type of ["wheel", "touchmove", "keydown", "pointerdown"]) {
+      window.addEventListener(type, stop, { capture: true, passive: true, signal: events.signal });
+    }
+    observer.observe(panel);
   };
 
-  useLayoutEffect(() => {
-    syncTargetAnchor();
-  }, [selectedTargetIds, netHist, netMetric, netRange]);
+  useLayoutEffect(() => () => targetAnchorCleanupRef.current?.(), [sid, activeTab, netMetric, netRange]);
 
-  const toggleNetTarget = (tid: string, anchorEl?: HTMLElement | null) => {
-    anchorTargetCard(anchorEl ?? null);
+  const toggleNetTarget = (tid: string) => {
+    pinTargetGrid();
     setSelectedTargetIds((prev) => {
       if (prev.includes(tid)) return prev.filter((id) => id !== tid);
       if (prev.length >= 6) return prev;
@@ -2876,15 +2824,23 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                       </div>
                       <div className="aura-stream-kpi-sub">
                         {streamRes.data.comparison.available ? (
-                          <>
-                            {(streamRes.data.comparison.gained ?? 0) > 0 && (
-                              <span className="tone-good">↑ {streamRes.data.comparison.gained} 恢复 </span>
-                            )}
-                            {(streamRes.data.comparison.lost ?? 0) > 0 && (
-                              <span className="tone-bad">↓ {streamRes.data.comparison.lost} 失效</span>
-                            )}
-                            {!(streamRes.data.comparison.gained || streamRes.data.comparison.lost) && "与上次一致"}
-                          </>
+                          (() => {
+                            const cmp = streamRes.data.comparison;
+                            const gained = cmp.gained ?? 0;
+                            const lost = cmp.lost ?? 0;
+                            const totalChanges = cmp.changes ?? 0;
+                            const other = cmp.other ?? Math.max(0, totalChanges - gained - lost);
+                            if (gained === 0 && lost === 0 && other === 0 && totalChanges === 0) {
+                              return "与上次一致";
+                            }
+                            return (
+                              <>
+                                {gained > 0 && <span className="tone-good">↑ {gained} 恢复 </span>}
+                                {lost > 0 && <span className="tone-bad">↓ {lost} 失效 </span>}
+                                {other > 0 && <span className="tone-warn">↔ {other} 项地区/状态变化</span>}
+                              </>
+                            );
+                          })()
                         ) : "暂无可比历史"}
                       </div>
                     </div>
@@ -3159,7 +3115,7 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
 
           <div className="aura-node-nq-workspace">
             {/* Full-Width Main Chart Workspace on Top */}
-            <div ref={nqMainRef} className="aura-node-nq-main">
+            <div className="aura-node-nq-main">
               <FluidHeightBox
                 morphKey={`${netMetric}:${netRange}:${selectedTargetIds.join(",")}:${netCurves.length}`}
                 pending={netHistPending && !netHist}
@@ -3262,8 +3218,8 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                       data-target-chip="__reset__"
                       className={`aura-mini-chip ${showAllTargets ? "is-active" : ""}`}
                       aria-pressed={showAllTargets}
-                      onClick={(e) => {
-                        anchorTargetCard(e.currentTarget);
+                      onClick={() => {
+                        pinTargetGrid();
                         setSelectedTargetIds([]);
                       }}
                     >
@@ -3294,7 +3250,7 @@ export function NodePage({ sid, requestedTab, query, hideCash = false, pageTrans
                         className={`aura-node-nq-target-card ${active ? "is-active" : ""}`}
                         aria-pressed={active}
                         disabled={!canShowNetHist || (!directoryRes.data && netHistPending) || atLimit}
-                        onClick={(e) => toggleNetTarget(t.id, e.currentTarget)}
+                        onClick={() => toggleNetTarget(t.id)}
                         title={
                           !canShowNetHist
                             ? undefined

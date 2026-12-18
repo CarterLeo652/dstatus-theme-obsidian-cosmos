@@ -553,12 +553,12 @@ export const Header = memo(function Header({
     const sync = () => {
       if (!progressRef.current) return;
       const edge = Math.max(0, header.getBoundingClientRect().bottom);
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      const ratio = max > 0 ? Math.min(1, Math.max(0, scroller.scrollTop / max)) : 0;
       if (edge !== lastEdge) {
         doc.style.setProperty("--aura-header-edge", `${edge}px`);
         lastEdge = edge;
       }
-      const max = scroller.scrollHeight - scroller.clientHeight;
-      const ratio = max > 0 ? Math.min(1, Math.max(0, scroller.scrollTop / max)) : 0;
       progressRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
     };
     const scheduleSync = () => {
@@ -571,7 +571,7 @@ export const Header = memo(function Header({
     sync();
     const observer = new ResizeObserver(sync);
     observer.observe(header);
-    // Filtering can resize the app shell without moving the viewport or the header.
+    // The shell persists across routes. Its observer also handles filter and page height changes.
     if (pageShell) observer.observe(pageShell);
     window.addEventListener("scroll", scheduleSync, { passive: true });
     window.addEventListener("resize", scheduleSync, { passive: true });
@@ -582,7 +582,7 @@ export const Header = memo(function Header({
       window.removeEventListener("scroll", scheduleSync);
       window.removeEventListener("resize", scheduleSync);
     };
-  }, [route.page, route.layout, route.params.sid, route.params.key, config.navigation.scroll]);
+  }, [config.navigation.scroll]);
 
   useEffect(() => {
     const nav = navRef.current;

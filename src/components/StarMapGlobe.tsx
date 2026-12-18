@@ -282,12 +282,16 @@ export const StarMapGlobe = memo(function StarMapGlobe({
   const outlineRef = useRef<MapOutline | null>(cachedOutline);
   const compiledRef = useRef<CompiledCountry[] | null>(cachedCompiledOutline);
   const pinsRef = useRef<ScreenPin[]>([]);
+  const requestFrameRef = useRef<(() => void) | null>(null);
   const [tipPin, setTipPin] = useState<ScreenPin | null>(null);
 
   const is3D = regionMap.view !== "2d";
 
   const activeRegionsRef = useRef(activeRegions);
   activeRegionsRef.current = activeRegions;
+  const regionKeys = activeRegions.map((r) => r.key).join(",");
+  const regionKeysRef = useRef(regionKeys);
+  regionKeysRef.current = regionKeys;
 
   const selectedRef = useRef(selectedRegion);
   selectedRef.current = selectedRegion;
@@ -331,12 +335,14 @@ export const StarMapGlobe = memo(function StarMapGlobe({
         cachedMapMod = mod;
         if (!alive) return;
         mapModRef.current = mod;
+        requestFrameRef.current?.();
         const outline = await mod.outline();
         cachedOutline = outline;
         cachedCompiledOutline = compileOutline(outline);
         if (!alive) return;
         outlineRef.current = outline;
         compiledRef.current = cachedCompiledOutline;
+        requestFrameRef.current?.();
       })
       .catch(() => {
         // Sphere, graticule, beacons, and arcs still render cleanly even if outline fails
@@ -362,8 +368,14 @@ export const StarMapGlobe = memo(function StarMapGlobe({
       rotRef.current.lon = firstAnchor[0];
       rotRef.current.lat = Math.max(-28, Math.min(36, firstAnchor[1] * 0.65));
       rotRef.current.initialized = true;
+      requestFrameRef.current?.();
     }
   }, [activeRegions]);
+
+  // The canvas only uses region keys. Live speeds and counts update the HTML tooltip.
+  useEffect(() => {
+    requestFrameRef.current?.();
+  }, [regionKeys, selectedRegion, hoveredRegion, tipPin?.key]);
 
   // Main render loop (3D Orthographic Celestial Globe / 2D Star-Chart)
   useEffect(() => {
@@ -376,13 +388,6 @@ export const StarMapGlobe = memo(function StarMapGlobe({
     let reducedMotion = motion.matches;
 
     let visible = true;
-    const io = new IntersectionObserver(
-      (entries) => {
-        visible = entries[0]?.isIntersecting ?? true;
-      },
-      { threshold: 0.02 },
-    );
-    io.observe(wrapRef.current);
 
     let w = 360;
     let h = 216;
@@ -409,8 +414,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
       const list = activeRegionsRef.current;
       const modReady = mapModRef.current ? "1" : "0";
       const outlineReady = outlineRef.current ? "1" : "0";
-      let sig = `${modReady}:${outlineReady}:`;
-      for (let i = 0; i < list.length; i++) sig += `${list[i].key},`;
+      const sig = `${modReady}:${outlineReady}:${regionKeysRef.current}`;
       if (sig === activeGeoSig) return;
       activeGeoSig = sig;
 
@@ -473,18 +477,18 @@ export const StarMapGlobe = memo(function StarMapGlobe({
     const resize = () => {
       const rect = wrapRef.current?.getBoundingClientRect();
       if (!rect || rect.width < 40 || rect.height < 40) return;
+      const nextDpr = Math.min(2, window.devicePixelRatio || 1);
+      if (haloGrad && rect.width === w && rect.height === h && nextDpr === dpr) return;
       w = rect.width;
       h = rect.height;
-      dpr = Math.min(2, window.devicePixelRatio || 1);
+      dpr = nextDpr;
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       rebuildGradients();
       base2DSig = "";
+      requestFrame();
     };
-    resize();
-    const ro = new ResizeObserver(resize);
-    ro.observe(wrapRef.current);
 
     let rafId = 0;
     let lastNow = performance.now();
@@ -863,20 +867,15 @@ export const StarMapGlobe = memo(function StarMapGlobe({
         }
       }
 
-      // Draw glowing star beacons & collect hit targets using live region telemetry
-      const regionByKey = new Map<string, GlobeRegionSummary>();
-      for (const r of activeRegionsRef.current) regionByKey.set(r.key, r);
-
+      // Draw glowing star beacons & collect hit targets from the cached anchors.
       const nextPins: ScreenPin[] = [];
       const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 2.6);
       for (let i = 0; i < cachedAnchored3D.length; i++) {
         const entry = cachedAnchored3D[i];
-        const region = regionByKey.get(entry.key);
-        if (!region) continue;
         const pt = projectVec(entry.vec[0], entry.vec[1], entry.vec[2], basis, 1.01);
-        const fw = stepFocusWeight(region.key, focusKey === region.key, dt);
+        const fw = stepFocusWeight(entry.key, focusKey === entry.key, dt);
         nextPins.push({
-          key: region.key,
+          key: entry.key,
           x: pt.x,
           y: pt.y,
           z: pt.z,
@@ -916,7 +915,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
             fw > 0.4
               ? `rgba(255, 240, 210, ${(0.96 * textVis).toFixed(3)})`
               : `rgba(238, 233, 223, ${((0.46 + pt.z * 0.38) * textVis).toFixed(3)})`;
-          ctx.fillText(region.key, pt.x + 6, pt.y + 3.5);
+          ctx.fillText(entry.key, pt.x + 6, pt.y + 3.5);
         }
       }
       pinsRef.current = nextPins;
@@ -1012,16 +1011,11 @@ export const StarMapGlobe = memo(function StarMapGlobe({
         ctx.stroke();
       }
 
-      const regionByKey = new Map<string, GlobeRegionSummary>();
-      for (const r of activeRegionsRef.current) regionByKey.set(r.key, r);
-
-      const anchored: { region: GlobeRegionSummary; x: number; y: number }[] = [];
+      const anchored: { key: string; x: number; y: number }[] = [];
       for (let i = 0; i < cachedAnchored3D.length; i++) {
         const entry = cachedAnchored3D[i];
-        const region = regionByKey.get(entry.key);
-        if (!region) continue;
         const [px, py] = mod.project(entry.coord[0], entry.coord[1], mw, mh);
-        anchored.push({ region, x: padX + px, y: padY + py });
+        anchored.push({ key: entry.key, x: padX + px, y: padY + py });
       }
 
       if (regionMap.arcs && anchored.length >= 2) {
@@ -1089,10 +1083,10 @@ export const StarMapGlobe = memo(function StarMapGlobe({
 
       const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 2.6);
       const nextPins: ScreenPin[] = [];
-      for (const { region, x, y } of anchored) {
-        const fw = stepFocusWeight(region.key, focusKey === region.key, dt);
+      for (const { key, x, y } of anchored) {
+        const fw = stepFocusWeight(key, focusKey === key, dt);
         nextPins.push({
-          key: region.key,
+          key,
           x,
           y,
           z: 1,
@@ -1115,29 +1109,54 @@ export const StarMapGlobe = memo(function StarMapGlobe({
       pinsRef.current = nextPins;
     };
 
+    const requestFrame = () => {
+      if (!rafId && visible && !document.hidden) rafId = requestAnimationFrame(tick);
+    };
     const tick = (now: number) => {
-      rafId = requestAnimationFrame(tick);
-      if (document.hidden || !visible) {
-        lastNow = now;
-        return;
-      }
+      rafId = 0;
+      if (document.hidden || !visible) return;
       const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
       lastNow = now;
       if (!reducedMotion) elapsedSec += dt;
       if (is3D) draw3D(dt);
       else draw2D(dt);
+      if (!reducedMotion) requestFrame();
     };
 
+    const syncVisibility = () => {
+      if (!visible || document.hidden) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+        return;
+      }
+      lastNow = performance.now();
+      requestFrame();
+    };
     const onMotionChange = () => {
       reducedMotion = motion.matches;
       focusWeights.clear();
       rotRef.current.velLon = 0;
       rotRef.current.velLat = 0;
+      lastNow = performance.now();
+      requestFrame();
     };
+    requestFrameRef.current = requestFrame;
+    resize();
+    const ro = new ResizeObserver(resize);
+    ro.observe(wrapRef.current);
+    const io = new IntersectionObserver((entries) => {
+      const next = entries[entries.length - 1].isIntersecting;
+      if (visible === next) return;
+      visible = next;
+      syncVisibility();
+    }, { threshold: 0.02 });
+    io.observe(wrapRef.current);
+    document.addEventListener("visibilitychange", syncVisibility);
     motion.addEventListener("change", onMotionChange);
-    rafId = requestAnimationFrame(tick);
     return () => {
+      requestFrameRef.current = null;
       cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", syncVisibility);
       motion.removeEventListener("change", onMotionChange);
       io.disconnect();
       ro.disconnect();
@@ -1222,6 +1241,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
           rot.velLat = dy * 8;
         }
         rot.velLon = -dx * 10;
+        requestFrameRef.current?.();
       }
       rot.lastX = e.clientX;
       rot.lastY = e.clientY;
@@ -1246,6 +1266,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
     pressRef.current = null;
     const rot = rotRef.current;
     rot.dragging = false;
+    requestFrameRef.current?.();
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
@@ -1262,6 +1283,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
     pressRef.current = null;
     rotRef.current.dragging = false;
     localHoverKeyRef.current = "";
+    requestFrameRef.current?.();
     setTipPin(null);
   };
 

@@ -111,6 +111,11 @@ interface SmoothBarProps {
   className?: string;
 }
 
+// Keep offscreen meters current without interpolating each invisible frame.
+// One shared observer covers all meters, including rows added by filters.
+const offscreenBars = new WeakSet<Element>();
+let barObserver: IntersectionObserver | undefined;
+
 /**
  * 60fps continuous fluid optical telemetry bar with incandescent leading tip.
  * Replaces stepped/snapping bars with the same fluid motion language as THROUGHPUT.
@@ -133,6 +138,22 @@ export const SmoothBar = memo(function SmoothBar({
   const initialPctRef = useRef(clamped ?? 0);
 
   useLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track || typeof IntersectionObserver === "undefined") return;
+    barObserver ??= new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) offscreenBars.delete(entry.target);
+        else offscreenBars.add(entry.target);
+      }
+    }, { rootMargin: "64px" });
+    barObserver.observe(track);
+    return () => {
+      barObserver?.unobserve(track);
+      offscreenBars.delete(track);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
     tweenRef.current = createScalarTween({
       initial: initialPctRef.current,
       rate,
@@ -151,7 +172,8 @@ export const SmoothBar = memo(function SmoothBar({
   useLayoutEffect(() => {
     const resetChanged = lastResetKeyRef.current !== resetKey;
     lastResetKeyRef.current = resetKey;
-    const snap = resetChanged || clamped === null || !hadValueRef.current;
+    const snap = resetChanged || clamped === null || !hadValueRef.current ||
+      (trackRef.current !== null && offscreenBars.has(trackRef.current));
     hadValueRef.current = clamped !== null;
     tweenRef.current?.setTarget(clamped ?? 0, snap);
   }, [clamped, rate, resetKey]);

@@ -90,12 +90,14 @@ export function useFlipGrid(
     for (const el of items) {
       const id = el.getAttribute(`data-${dataAttr}`);
       if (!id) continue;
-      const r = el.getBoundingClientRect();
       const animated = animatedRects.get(el);
+      const direct = el.offsetParent === container;
+      if (direct) nextPos.set(id, { left: el.offsetLeft, top: el.offsetTop });
+      if (direct && !animated) continue;
+
+      const r = el.getBoundingClientRect();
       if (animated) visibleOffsets.set(el, { x: animated.left - r.left, y: animated.top - r.top });
-      if (el.offsetParent === container) {
-        nextPos.set(id, { left: el.offsetLeft, top: el.offsetTop });
-      } else {
+      if (!direct) {
         const style = getComputedStyle(el);
         let tx = 0;
         let ty = 0;

@@ -73,13 +73,6 @@ function openNodeFromClick(event: MouseEvent<HTMLElement>, sid: string, onOpenNo
   onOpenNode(sid);
 }
 
-function handleCardPointerMove(e: PointerEvent<HTMLElement>) {
-  const el = e.currentTarget;
-  const rect = el.getBoundingClientRect();
-  el.style.setProperty("--mx", `${Math.round(e.clientX - rect.left)}px`);
-  el.style.setProperty("--my", `${Math.round(e.clientY - rect.top)}px`);
-}
-
 function expiryToneClass(severity: NodeView["expiry"]["severity"]): string {
   if (severity === "critical") return "tone-bad";
   if (severity === "warn") return "tone-warn";
@@ -146,6 +139,18 @@ const NodeCard = memo(function NodeCard({
 }) {
   const ds = getDs();
   const fm = ds.format;
+  const lightRef = useRef<HTMLSpanElement>(null);
+
+  function moveLight(e: PointerEvent<HTMLElement>) {
+    const light = lightRef.current;
+    if (!light || e.pointerType === "touch") return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    // Both gradients start centered. Keep their coordinates local to this decorative layer.
+    const dx = Math.round(e.clientX - rect.left) - light.clientWidth / 2;
+    const y = Math.round(e.clientY - rect.top);
+    light.style.setProperty("--dx", `${dx}px`);
+    light.style.setProperty("--dy", `${y}px`);
+  }
 
   const cpu = node.cpu.usage;
   const mem = node.memory?.usage ?? null;
@@ -195,10 +200,10 @@ const NodeCard = memo(function NodeCard({
       className={`aura-card ${node.online ? "" : "is-offline"} ${isPinned ? "is-pinned" : ""}`}
       data-node-sid={node.sid}
       style={{ "--card-i": Math.min(index, 11) } as CSSProperties}
-      onPointerMove={handleCardPointerMove}
+      onPointerMove={moveLight}
       onClick={(event) => openNodeFromClick(event, node.sid, onOpenNode)}
     >
-      <span className="aura-card-rail" aria-hidden="true" />
+      <span ref={lightRef} className="aura-card-light" aria-hidden="true" />
 
       {/* Header with Dejavu Hover-Orbiting Signal Orb */}
       <div className="aura-card-head">

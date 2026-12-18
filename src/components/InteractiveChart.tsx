@@ -834,24 +834,47 @@ export const InteractiveChart = memo(function InteractiveChart({
           </g>
         </svg>
 
-        {referenceLines && referenceLines.length > 0 && (
-          <div className="chart-ref-labels" aria-hidden="true">
-            {referenceLines.map((ref) => {
-              if (!Number.isFinite(ref.value) || ref.value <= 0 || ref.value > yMax) return null;
+        {referenceLines && referenceLines.length > 0 && (() => {
+          const cssH = Math.max(80, height);
+          const minY = 12;
+          const maxY = cssH - 12;
+          const minGap = 20;
+          const placed = referenceLines
+            .filter((ref) => Number.isFinite(ref.value) && ref.value > 0 && ref.value <= yMax)
+            .map((ref) => {
               const ry = viewHeight - padBottom - normalizeY(ref.value, 0, yMax, yExponent) * plotHeight;
-              const topPct = Math.max(8, Math.min(90, (ry / viewHeight) * 100));
-              return (
+              const yPx = (ry / viewHeight) * cssH;
+              return { ref, y: Math.max(minY, Math.min(maxY, yPx)) };
+            })
+            .sort((a, b) => a.y - b.y);
+          if (placed.length === 0) return null;
+          for (let i = 1; i < placed.length; i++) {
+            if (placed[i].y < placed[i - 1].y + minGap) {
+              placed[i].y = placed[i - 1].y + minGap;
+            }
+          }
+          if (placed[placed.length - 1].y > maxY) {
+            placed[placed.length - 1].y = maxY;
+            for (let i = placed.length - 2; i >= 0; i--) {
+              if (placed[i].y > placed[i + 1].y - minGap) {
+                placed[i].y = Math.max(minY, placed[i + 1].y - minGap);
+              }
+            }
+          }
+          return (
+            <div className="chart-ref-labels" aria-hidden="true">
+              {placed.map(({ ref, y }) => (
                 <span
                   key={ref.label}
                   className="chart-ref-tag"
-                  style={{ top: `${topPct.toFixed(1)}%`, color: ref.color }}
+                  style={{ top: `${((y / cssH) * 100).toFixed(1)}%`, color: ref.color }}
                 >
                   {ref.label}
                 </span>
-              );
-            })}
-          </div>
-        )}
+              ))}
+            </div>
+          );
+        })()}
 
         {hoverIdx != null && hoverPct != null && (
           <div
