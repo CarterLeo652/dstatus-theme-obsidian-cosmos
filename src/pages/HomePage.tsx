@@ -45,6 +45,13 @@ export function HomePage({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
 
+  // A remembered tag no longer matches any nodes once the host hides tags.
+  useLayoutEffect(() => {
+    if (!config.home.tagsVisible && query.tags?.length) {
+      ds.homeQuery.set({ tags: [] });
+    }
+  }, [ds, config.home.tagsVisible, query.tags]);
+
   useEffect(() => {
     if (pinnedSids.length > 0 && !query.pinnedFirst) {
       ds.homeQuery.set({ pinnedFirst: true });

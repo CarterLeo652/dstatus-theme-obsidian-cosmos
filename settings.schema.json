@@ -22,11 +22,26 @@
       "type": "boolean", "title": "低功耗模式", "default": false,
       "description": "降低星空粒子数量，限制背景和地球的绘制帧率及分辨率。"
     },
-    "showGlobe": { "type": "boolean", "title": "显示首页地图", "default": true },
+    "mapMode": {
+      "type": "string", "title": "地图显示方式", "enum": ["跟随系统", "3D 地球", "2D 地图", "关闭"],
+      "description": "跟随系统时沿用站点地图设置。选择 3D 或 2D 可独立配置地图。关闭地图仍保留地区筛选，需在站点开启地区区块。"
+    },
+    "mobileMapMode": {
+      "type": "string", "title": "移动端地图", "enum": ["跟随主设置", "3D 地球", "2D 地图", "关闭"], "default": "跟随主设置",
+      "description": "屏幕宽度不超过 780px 时生效。跟随主设置时沿用上方选择，也可单独指定地图或关闭。"
+    },
     "globeRotation": {
       "type": "string", "title": "地球自动旋转", "enum": ["标准", "缓慢", "关闭"], "default": "标准"
     },
-    "hoverRegion": { "type": "boolean", "title": "悬停地区时定位地球", "default": true },
+    "hoverRegion": { "type": "boolean", "title": "悬停地区时定位地图", "default": true },
+    "mapArcs": {
+      "type": "boolean", "title": "地区装饰连线", "default": true,
+      "description": "手动选择 3D 地球或 2D 地图时生效。跟随系统时使用站点的连线设置。"
+    },
+    "mapSpeed": {
+      "type": "boolean", "title": "地区实时网速", "default": true,
+      "description": "手动选择 3D 地球或 2D 地图时，在地图提示中显示地区网速。跟随系统时使用站点设置。"
+    },
     "showMetrics": { "type": "boolean", "title": "显示首页资源统计栏", "default": true },
     "showThroughput": { "type": "boolean", "title": "统计栏显示吞吐量曲线", "default": true },
     "cardGlow": { "type": "boolean", "title": "节点卡片悬停光晕", "default": true },

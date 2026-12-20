@@ -29,6 +29,7 @@ export function App() {
     [config.themeSettings, config.home.ispRouteEnabled]);
   useLayoutEffect(() => applySettings(settings), [settings]);
   const conn = useStore(ds.connection);
+  const appearance = useStore(ds.appearance);
 
   const [hideCash, setHideCash] = useState<boolean>(() =>
     ds.storage.get<boolean>("hideCash", false),
@@ -111,12 +112,12 @@ export function App() {
     [ds],
   );
 
-  const pageTransitions = !settings.staticMotion;
-  const revealMode: PageRevealMode = !pageTransitions
+  const pageTransitions = !settings.staticMotion && appearance.pageTransitions;
+  const revealMode: PageRevealMode = settings.staticMotion
     ? "off"
     : navDir === "init"
       ? "cold"
-      : "soft";
+      : pageTransitions ? "soft" : "off";
   const showConnBanner = conn.state === "offline" || conn.state === "reconnecting";
   // Keep NodePage mounted across node-to-node navigation so the switcher & tabs never flash or jump.
   const stageKey = route.page === "node" ? "node" : routeKey;

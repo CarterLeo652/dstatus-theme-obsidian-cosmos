@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
-import type { LazyModules, MapCoordinate, MapOutline, ThemeConfig } from "../dstatus-theme";
-import { useThemeSettings } from "../themeSettings";
+import type { LazyModules, MapCoordinate, MapOutline } from "../dstatus-theme";
+import { useThemeSettings, type MapDisplay } from "../themeSettings";
 import { getDs } from "../sdk";
 import { MetricValue } from "./SmoothTelemetry";
 
@@ -15,7 +15,7 @@ interface GlobeRegionSummary {
 
 interface StarMapGlobeProps {
   regions: GlobeRegionSummary[];
-  regionMap: ThemeConfig["home"]["regionMap"];
+  regionMap: MapDisplay;
   selectedRegion: string;
   hoveredRegion: string;
   onInteractionStart: () => void;
@@ -1306,7 +1306,7 @@ export const StarMapGlobe = memo(function StarMapGlobe({
   return (
     <div
       ref={wrapRef}
-      className={`cw-globe-stage ${is3D ? "is-3d" : "is-2d"} ${regionMap.hideMobile ? "is-hide-mob" : ""}`}
+      className={`cw-globe-stage ${is3D ? "is-3d" : "is-2d"}`}
     >
       <canvas
         ref={canvasRef}

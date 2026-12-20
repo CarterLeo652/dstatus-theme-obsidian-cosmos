@@ -1,6 +1,6 @@
-import { reduceMotion } from "../themeSettings";
+import { reduceMotion, resolveMapDisplay, useThemeSettings } from "../themeSettings";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
 import type { DStatusTheme, NetworkView, OverviewValue, ThemeConfig } from "../dstatus-theme";
 import { getDs, useResource, useStore } from "../sdk";
 import { getNodeRegion } from "../utils/metrics";
@@ -10,8 +10,13 @@ import { getOverviewHealth, HomeHealth } from "./HomeHealth";
 import { ResourceNotice } from "./ResourceNotice";
 import { RegionFlag } from "./RegionFlag";
 import { MetricValue, SmoothValue } from "./SmoothTelemetry";
-import { useThemeSettings } from "../themeSettings";
 import { StarMapGlobe } from "./StarMapGlobe";
+
+const mobileLayout = window.matchMedia("(max-width: 780px)");
+function subscribeLayout(notify: () => void) {
+  mobileLayout.addEventListener("change", notify);
+  return () => mobileLayout.removeEventListener("change", notify);
+}
 
 interface CommandHeroProps {
   config: ThemeConfig;
@@ -106,8 +111,9 @@ export const CommandHero = memo(function CommandHero({
 }: CommandHeroProps) {
   const ds = getDs();
   const fm = ds.format;
-  const regionMap = config.home.regionMap;
   const settings = useThemeSettings();
+  const mobile = useSyncExternalStore(subscribeLayout, () => mobileLayout.matches);
+  const regionMap = useMemo(() => resolveMapDisplay(config.home, settings, mobile), [config.home, settings, mobile]);
   const showWave = settings.showMetrics && settings.showThroughput;
   const overviewRes = useResource(ds.overview);
   const overview = overviewRes.data;
@@ -161,7 +167,7 @@ export const CommandHero = memo(function CommandHero({
 
   useLayoutEffect(() => {
     clearRegionPreview();
-  }, [clearRegionPreview, hasOverview, selectedRegion, showRegions, regionMap.view, settings.showGlobe, settings.hoverRegion]);
+  }, [clearRegionPreview, hasOverview, selectedRegion, regionMap?.view, settings.hoverRegion]);
 
   useEffect(() => {
     window.addEventListener("blur", clearRegionPreview);
@@ -177,7 +183,7 @@ export const CommandHero = memo(function CommandHero({
   }, [clearRegionPreview, onSelectRegion]);
 
   function previewRegion(event: PointerEvent<HTMLButtonElement>, key: string) {
-    if (!settings.hoverRegion || !settings.showGlobe) return;
+    if (!settings.hoverRegion || !regionMap) return;
     if (event.pointerType !== "mouse" || event.buttons !== 0 || key === hoveredRegion) return;
     if (regionMap.view === "2d") {
       setHoveredRegion(key);
@@ -411,7 +417,7 @@ export const CommandHero = memo(function CommandHero({
   }
 
   const onlinePct = overview.total > 0 ? Math.round((overview.online / overview.total) * 100) : 0;
-  const showGlobe = settings.showGlobe && showRegions && regionMap.enabled && regionMap.showMap && regions.length > 0;
+  const showGlobe = regionMap && regions.length > 0;
 
   return (
     <section className="cw-hero" aria-label="星群遥测总览">
@@ -497,7 +503,7 @@ export const CommandHero = memo(function CommandHero({
                           if (event.pointerType !== "mouse") return;
                           // Crossing a gap cancels the pending target but keeps the current preview.
                           cancelRegionTimer();
-                          if (regionMap.view === "2d") setHoveredRegion("");
+                          if (regionMap?.view === "2d") setHoveredRegion("");
                         }}
                       >
                         <RegionFlag region={r.region} size={11} />
@@ -515,6 +521,7 @@ export const CommandHero = memo(function CommandHero({
 
           {showGlobe && (
             <StarMapGlobe
+              key={regionMap.view}
               regions={regions}
               regionMap={regionMap}
               selectedRegion={selectedRegion}

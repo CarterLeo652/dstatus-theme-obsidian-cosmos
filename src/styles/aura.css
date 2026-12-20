@@ -6130,10 +6130,6 @@ button {
     height: 188px;
   }
 
-  .cw-globe-stage.is-hide-mob {
-    display: none;
-  }
-
   .cw-hero-inner {
     gap: 16px;
   }
@@ -6166,12 +6162,26 @@ button {
 
   .aura-home-filters {
     flex: none;
+    flex-wrap: wrap;
   }
 
-  .aura-home-filters .aura-pills {
-    padding-right: 20px;
-    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
-    mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+  .aura-home-filters > .aura-pills,
+  .aura-home-filters > .aura-home-regions {
+    flex-wrap: wrap;
+    max-width: calc(100% + 12px);
+    gap: 5px;
+  }
+
+  .aura-home-filters .aura-pill-btn {
+    padding: 0 7px;
+    gap: 4px;
+    max-width: 100%;
+    font-size: 12px;
+  }
+
+  .aura-home-filters .aura-pill-btn > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .aura-nq-fleet-meta {

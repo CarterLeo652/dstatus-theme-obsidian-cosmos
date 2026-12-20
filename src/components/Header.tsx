@@ -213,7 +213,9 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
 
   const dotCls = connInfo.tone || (health.tone === "good" ? "" : `is-${health.tone}`);
 
-  const expiringSoon = overview?.expiringSoon ?? [];
+  const expiringSoon = config.home.fields.expireTime ? overview?.expiringSoon ?? [] : [];
+  const showRenewal = config.home.fields.expireTime && assetPreview && assetPreview.renewal.total > 0;
+  const amountClass = config.home.assetPreview.animation ? "cw-val-flip" : undefined;
 
   return (
     <div className="aura-hdr-dock">
@@ -337,7 +339,7 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
             }
           >
             <span className="aura-hdr-value" data-amount-width={assetAmount.replace(/\p{Nd}/gu, "0")} data-mask-width={maskedMoney}>
-              <span key={hideCash ? "masked" : "open"} className="cw-val-flip">
+              <span key={hideCash ? "masked" : "open"} className={amountClass}>
                 {hideCash ? maskedMoney : assetAmount}
               </span>
             </span>
@@ -389,7 +391,7 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
                   <div
                     className={`aura-popover-v ${valueDisplayMode !== "created" && assetPreview.remaining != null ? "tone-gold" : assetPreview.remaining == null ? "tone-muted" : ""}`}
                   >
-                    <span key={hideCash ? "m1" : "o1"} className="cw-val-flip">
+                    <span key={hideCash ? "m1" : "o1"} className={amountClass}>
                       {hideCash ? "••••" : fmtMoney(assetPreview.remaining)}
                     </span>
                   </div>
@@ -408,7 +410,7 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
                   <div
                     className={`aura-popover-v ${valueDisplayMode === "created" && assetPreview.created != null ? "tone-gold" : assetPreview.created == null ? "tone-muted" : ""}`}
                   >
-                    <span key={hideCash ? "m2" : "o2"} className="cw-val-flip">
+                    <span key={hideCash ? "m2" : "o2"} className={amountClass}>
                       {hideCash ? "••••" : fmtMoney(assetPreview.created)}
                     </span>
                   </div>
@@ -416,7 +418,7 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
                 <div className="aura-popover-metric">
                   <div className="aura-popover-k">月均成本 (30d)</div>
                   <div className="aura-popover-v">
-                    <span key={hideCash ? "m3" : "o3"} className="cw-val-flip">
+                    <span key={hideCash ? "m3" : "o3"} className={amountClass}>
                       {hideCash ? "••••" : fmtMoney(assetPreview.monthlyCost30d)}
                     </span>
                   </div>
@@ -435,9 +437,9 @@ const HeaderTelemetryDock = memo(function HeaderTelemetryDock({
                   {assetPreview.purchasePremium.missing > 0 && ` · ${assetPreview.purchasePremium.missing} 台缺汇率`}
                 </div>
               )}
-              {(assetPreview.renewal.total > 0 || assetPreview.missingRateNodeCount > 0) && (
+              {(showRenewal || assetPreview.missingRateNodeCount > 0) && (
                 <div className="aura-popover-footnote">
-                  {assetPreview.renewal.total > 0 && (
+                  {showRenewal && (
                     <span className={assetPreview.renewal.expired > 0 ? "tone-bad" : "tone-warn"}>
                       待续费 {assetPreview.renewal.total} 台
                       {assetPreview.renewal.expired > 0 ? `（已过期 ${assetPreview.renewal.expired}）` : ""}

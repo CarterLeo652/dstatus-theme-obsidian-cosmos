@@ -191,7 +191,7 @@ function AggregateWaveform({
     for (let i = 0; i < trend.length; i++) {
       const b = trend[i];
       if (b.state === "no-data") continue;
-      const loss = validNum(b.lossPct);
+      const loss = showLoss ? validNum(b.lossPct) : null;
       const isBad = b.state === "unresponsive" || (loss !== null && loss >= THRESHOLDS.lossPct.critical);
       const isWarn = !isBad && loss !== null && loss >= THRESHOLDS.lossPct.warning;
       const isMild = !isBad && !isWarn && loss !== null && loss >= 0.5;
